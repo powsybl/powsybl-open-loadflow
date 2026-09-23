@@ -1349,7 +1349,7 @@ class AcSensitivityAnalysisContingenciesTest extends AbstractSensitivityAnalysis
                 .setContingencies(contingencies)
                 .setParameters(sensiParameters);
         SensitivityAnalysisResult result = sensiRunner.run(network, factors, runParameters);
-        assertEquals(LoadFlowResult.ComponentResult.Status.FAILED, result.getStateComponentStatuses(SensitivityState.postContingency("NHV1_NHV2_2")).getFirst().status());
+        assertEquals(LoadFlowResult.ComponentResult.Status.MAX_ITERATION_REACHED, result.getStateComponentStatuses(SensitivityState.postContingency("NHV1_NHV2_2")).getFirst().status());
     }
 
     @Test
@@ -1428,6 +1428,7 @@ class AcSensitivityAnalysisContingenciesTest extends AbstractSensitivityAnalysis
         network.getLine("l25").getTerminal1().disconnect();
         network.getLine("l25").getTerminal2().disconnect();
         SensitivityAnalysisParameters sensiParameters = createParameters(true, "b1_vl_0", true);
+        sensiParameters.getLoadFlowParameters().setComponentMode(LoadFlowParameters.ComponentMode.MAIN_SYNCHRONOUS);
         // with contingency context all
         List<Contingency> contingencies = Collections.singletonList(new Contingency("l12", new BranchContingency("l12")));
         List<SensitivityFactor> factors = List.of(createBranchFlowPerInjectionIncrease("l46", "g1")); // all contingency context.

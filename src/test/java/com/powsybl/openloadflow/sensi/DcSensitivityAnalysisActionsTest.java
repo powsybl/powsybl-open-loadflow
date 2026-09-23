@@ -1045,7 +1045,7 @@ class DcSensitivityAnalysisActionsTest extends AbstractSensitivityAnalysisTest {
                 .setActions(actions));
 
         var openCState = new SensitivityState(null, "open C");
-        assertEquals(1, result.getStateStatuses().size());
+        assertEquals(2, result.getStateStatuses().size());
         assertSame(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getStateComponentStatuses(openCState).getFirst().status());
 
         // reference flow N, 300MW on each
