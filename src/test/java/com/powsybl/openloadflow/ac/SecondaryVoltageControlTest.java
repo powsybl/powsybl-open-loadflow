@@ -300,9 +300,11 @@ class SecondaryVoltageControlTest {
                 .setId("B6-SVC")
                 .setBus("B6")
                 .setConnectableBus("B6")
-                .setRegulationMode(RegulationMode.VOLTAGE)
-                .setRegulating(true)
-                .setVoltageSetpoint(g6.getTargetV())
+                .setLocalTargetV(g6.getRegulatingTargetV())
+                .newVoltageRegulation()
+                    .withMode(RegulationMode.VOLTAGE)
+                    .withRegulating(true)
+                    .add()
                 .setBmin(-0.02)
                 .setBmax(0.02)
                 .add();
@@ -326,7 +328,7 @@ class SecondaryVoltageControlTest {
         assertReactivePowerEquals(-23.087, g6.getTerminal());
 
         AcLoadFlowParameters acParameters = OpenLoadFlowParameters.createAcParameters(network, parameters, parametersExt,
-                commonTestConfig.matrixFactory(), new EvenShiloachGraphDecrementalConnectivityFactory<>());
+                commonTestConfig.matrixFactory(), new DTreeGraphConnectivityFactory<>());
         LfNetwork lfNetwork = Networks.load(network, acParameters.getNetworkParameters()).getFirst();
         try (AcLoadFlowContext context = new AcLoadFlowContext(lfNetwork, acParameters)) {
             new AcloadFlowEngine(context).run();

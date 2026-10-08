@@ -17,6 +17,7 @@ import com.powsybl.loadflow.LoadFlowResult;
 import com.powsybl.openloadflow.network.LfBus;
 import com.powsybl.openloadflow.network.LfNetwork;
 import com.powsybl.openloadflow.network.LfStaticVarCompensator;
+import com.powsybl.openloadflow.util.PerUnit;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
