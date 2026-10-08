@@ -101,10 +101,10 @@ class LfNetworkCopyFieldGuardTest {
         expected.put(LfShunt.Controller.class, Set.of("id", "sectionsB", "sectionsG", "position", "minPosition", "bMagnitude"));
         expected.put(LfShuntImpl.class, Set.of("shuntCompensatorsRefs", "bus", "voltageControl", "voltageControlCapability", "voltageControlEnabled", "controllers", "b", "zb", "g"));
         expected.put(innerClass(LfShuntImpl.class, "ControllerImpl"), Set.of("shuntCompensatorRef"));
-        expected.put(LfStandbyAutomatonShunt.class, Set.of("svc", "b"));
         expected.put(LfStarBus.class, Set.of("t3wtRef", "nominalV"));
-        expected.put(LfStaticVarCompensatorImpl.class, Set.of("svcRef", "reactiveLimits", "nominalV", "slope", "targetQ", "standByAutomaton", "b0", "standByAutomatonShunt"));
+        expected.put(LfStaticVarCompensatorImpl.class, Set.of("svcRef", "reactiveLimits", "nominalV", "slope", "targetQ", "standByAutomaton", "b0", "qLimitType"));
         expected.put(innerClass(LfStaticVarCompensatorImpl.class, "SvcReactiveLimits"), Set.of());
+        expected.put(LfSvcShunt.class, Set.of("bus", "b"));
         expected.put(LfSwitch.class, Set.of("switchRef"));
         expected.put(LfSynchronousNetworkImpl.class, Set.of("lfNetwork", "numSC", "slackBusSelector", "referenceBusSelector", "maxSlackBusCount", "referenceBus", "slackBuses",
                 "excludedSlackBuses", "referenceGenerator"));
