@@ -37,8 +37,8 @@ The default value is `true`.
 The `createResultExtension` property defines whether Open Load Flow specific results extensions should be created
 in the security analysis results. Today the available extensions provide information about branches and three-windings
 transformers voltages (magnitude and angle):
-- `OlfBranchResult` [![Javadoc](https://img.shields.io/badge/-javadoc-blue.svg)](https://javadoc.io/doc/com.powsybl/powsybl-open-loadflow/latest/com/powsybl/openloadflow/network/impl/OlfBranchResult.html)
-- `OlfThreeWindingsTransformerResult` [![Javadoc](https://img.shields.io/badge/-javadoc-blue.svg)](https://javadoc.io/doc/com.powsybl/powsybl-open-loadflow/latest/com/powsybl/openloadflow/network/impl/OlfThreeWindingsTransformerResult.html)
+- `OlfBranchResult` [![Javadoc](https://img.shields.io/badge/-javadoc-blue.svg)](https://javadoc.io/doc/com.powsybl/powsybl-na-network/latest/com/powsybl/na/network/impl/OlfBranchResult.html)
+- `OlfThreeWindingsTransformerResult` [![Javadoc](https://img.shields.io/badge/-javadoc-blue.svg)](https://javadoc.io/doc/com.powsybl/powsybl-na-network/latest/com/powsybl/na/network/impl/OlfThreeWindingsTransformerResult.html)
 
 The default value is `false`.
 
