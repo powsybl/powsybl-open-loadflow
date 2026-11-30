@@ -2782,8 +2782,8 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
         network.getGenerator("g1").getTerminal().disconnect();
         LoadFlow.run(network, lfParameters.setVoltageInitMode(LoadFlowParameters.VoltageInitMode.PREVIOUS_VALUES));
         assertVoltageEquals(1.2, network.getBusBreakerView().getBus("b4"));
-        assertReactivePowerEquals(1.511, network.getLine("l34").getTerminal2());
-        assertReactivePowerEquals(-1.517, network.getLine("l12").getTerminal2());
+        assertReactivePowerEquals(1.515, network.getLine("l34").getTerminal2());
+        assertReactivePowerEquals(-1.510, network.getLine("l12").getTerminal2());
         network.getGenerator("g1").getTerminal().connect();
 
         SecurityAnalysisParameters securityAnalysisParameters = new SecurityAnalysisParameters();
@@ -2798,8 +2798,8 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
         // post contingency: g1 is off
         PostContingencyResult postContingencyResult = getPostContingencyResult(result, "g1");
         assertEquals(1.2, postContingencyResult.getNetworkResult().getBusResult("b4").getV(), DELTA_V);
-        assertEquals(1.511, postContingencyResult.getNetworkResult().getBranchResult("l34").getQ2(), DELTA_POWER);
-        assertEquals(-1.517, postContingencyResult.getNetworkResult().getBranchResult("l12").getQ2(), DELTA_POWER);
+        assertEquals(1.515, postContingencyResult.getNetworkResult().getBranchResult("l34").getQ2(), DELTA_POWER);
+        assertEquals(-1.510, postContingencyResult.getNetworkResult().getBranchResult("l12").getQ2(), DELTA_POWER);
     }
 
     @Test
@@ -3722,7 +3722,7 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
         assertEquals(PostContingencyComputationStatus.CONVERGED, postContingencyResult0.getStatus());
         assertEquals(1.131, postContingencyResult0.getNetworkResult().getBusResult("b3").getV(), DELTA_V); // tr34 is controlling voltage of b3
         assertEquals(1.131, postContingencyResult0.getNetworkResult().getBusResult("b1").getV(), DELTA_V); // ... also b1 through zero impedance network
-        assertEquals(0.9183037, postContingencyResult0.getNetworkResult().getBranchResult("tr34").getExtension(OlfBranchResult.class).getContinuousR1(), DELTA_RHO);
+        assertEquals(0.9183072, postContingencyResult0.getNetworkResult().getBranchResult("tr34").getExtension(OlfBranchResult.class).getContinuousR1(), DELTA_RHO);
 
         // post-contingency verification: l23 contingency breaks the zero impedance network
         PostContingencyResult postContingencyResult1 = getPostContingencyResult(result, "contingency2");

@@ -64,7 +64,11 @@ public final class AcSolverUtil {
                     break;
 
                 case DUMMY_P,
-                     DUMMY_Q:
+                     DUMMY_Q,
+                     BUS_DISTR_Q,
+                     BRANCH_DISTR_Q,
+                     BUS_DISTR_RHO,
+                     BUS_DISTR_SHUNT_B:
                     // nothing to do
                     break;
 

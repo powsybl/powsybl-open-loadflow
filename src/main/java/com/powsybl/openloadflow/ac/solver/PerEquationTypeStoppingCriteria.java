@@ -74,7 +74,7 @@ public class PerEquationTypeStoppingCriteria implements NewtonRaphsonStoppingCri
                     return true;
                 }
             }
-            case BRANCH_TARGET_Q1, BRANCH_TARGET_Q2, BUS_TARGET_Q, DISTR_Q, DUMMY_TARGET_Q -> {
+            case BRANCH_TARGET_Q1, BRANCH_TARGET_Q2, BUS_TARGET_Q, DISTR_Q, DUMMY_TARGET_Q, DISTR_Q_ZERO, BRANCH_DISTR_Q_ZERO -> {
                 if (Math.abs(fx[column]) * PerUnit.SB >= maxReactivePowerMismatch) {
                     return true;
                 }
@@ -84,12 +84,12 @@ public class PerEquationTypeStoppingCriteria implements NewtonRaphsonStoppingCri
                     return true;
                 }
             }
-            case BRANCH_TARGET_RHO1, DISTR_RHO -> {
+            case BRANCH_TARGET_RHO1, DISTR_RHO, DISTR_RHO_ZERO -> {
                 if (Math.abs(fx[column]) >= maxDefaultRatioMismatch) {
                     return true;
                 }
             }
-            case DISTR_SHUNT_B, SHUNT_TARGET_B -> {
+            case DISTR_SHUNT_B, SHUNT_TARGET_B, DISTR_SHUNT_B_ZERO -> {
                 if (Math.abs(fx[column]) >= maxDefaultSusceptanceMismatch) {
                     return true;
                 }
