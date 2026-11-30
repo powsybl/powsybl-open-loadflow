@@ -3856,6 +3856,127 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
         assertEquals(945.51416, limitViolations.get(0).getValue(), 0.0001);
     }
 
+    private List<LimitViolation> runWithCurrentLimitScalings(Network network, LimitScaling... limitScalings) {
+        SecurityAnalysisResult result = runSecurityAnalysis(network, List.of(), List.of(), List.of(limitScalings), new SecurityAnalysisParameters());
+        assertSame(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getPreContingencyResult().getStatus());
+        return result.getPreContingencyResult().getLimitViolationsResult().getLimitViolations();
+    }
+
+    private static Set<ThreeSides> sidesOf(List<LimitViolation> violations, String subjectId) {
+        return violations.stream()
+                .filter(violation -> violation.getSubjectId().equals(subjectId))
+                .peek(violation -> assertEquals(0.001, violation.getLimitScaling(), 1e-9))
+                .map(LimitViolation::getSide)
+                .collect(Collectors.toSet());
+    }
+
+    @Test
+    void testLimitScalingsOnThreeWindingsTransformerLegs() {
+        Network network = T3wtFactory.create();
+        network.getShuntCompensator("sc3").setSectionCount(1); // otherwise no current flows through leg 3
+        ThreeWindingsTransformer twt = network.getThreeWindingsTransformer("3wt");
+        // Far above the flows, so these limits are only violated once they are scaled.
+        twt.getLeg1().getOrCreateSelectedOperationalLimitsGroup().newCurrentLimits().setPermanentLimit(10000).add();
+        twt.getLeg2().getOrCreateSelectedOperationalLimitsGroup().newCurrentLimits().setPermanentLimit(10000).add();
+        twt.getLeg3().getOrCreateSelectedOperationalLimitsGroup().newCurrentLimits().setPermanentLimit(10000).add();
+        assertEquals(Set.of(), sidesOf(runWithCurrentLimitScalings(network), "3wt"));
+
+        LimitScaling onAllLegs = LimitScaling.builder(LimitType.CURRENT, 0.001).build();
+        assertEquals(Set.of(ThreeSides.ONE, ThreeSides.TWO, ThreeSides.THREE),
+                sidesOf(runWithCurrentLimitScalings(network, onAllLegs), "3wt"));
+
+        // A voltage criterion is compared with the nominal voltage of each leg itself: here 225 kV.
+        LimitScaling onLeg2 = LimitScaling.builder(LimitType.CURRENT, 0.001)
+                .withNetworkElementCriteria(new IdentifiableCriterion(new AtLeastOneNominalVoltageCriterion(VoltageInterval.between(200., 300., true, true))))
+                .build();
+        assertEquals(Set.of(ThreeSides.TWO), sidesOf(runWithCurrentLimitScalings(network, onLeg2), "3wt"));
+    }
+
+    @Test
+    void testLimitScalingsOnTieLines() {
+        Network network = BoundaryFactory.createWithTieLine();
+        TieLine tieLine = network.getTieLine("t12");
+        tieLine.getOrCreateSelectedOperationalLimitsGroup1().newCurrentLimits().setPermanentLimit(10000).add();
+        tieLine.getOrCreateSelectedOperationalLimitsGroup2().newCurrentLimits().setPermanentLimit(10000).add();
+        assertEquals(Set.of(), sidesOf(runWithCurrentLimitScalings(network), "t12"));
+
+        LimitScaling limitScaling = LimitScaling.builder(LimitType.CURRENT, 0.001).build();
+        assertEquals(Set.of(ThreeSides.ONE, ThreeSides.TWO),
+                sidesOf(runWithCurrentLimitScalings(network, limitScaling), "t12"));
+    }
+
+    private static Map<ThreeSides, String> limitNamesBySide(List<LimitViolation> violations, String subjectId) {
+        return violations.stream()
+                .filter(violation -> violation.getSubjectId().equals(subjectId))
+                .peek(violation -> assertEquals(0.001, violation.getLimitScaling(), 1e-9))
+                .collect(Collectors.toMap(LimitViolation::getSide, LimitViolation::getLimitName));
+    }
+
+    @Test
+    void testLimitScalingsOnThreeWindingsTransformerLegsTemporaryLimits() {
+        Network network = T3wtFactory.create();
+        network.getShuntCompensator("sc3").setSectionCount(1); // otherwise no current flows through leg 3
+        ThreeWindingsTransformer twt = network.getThreeWindingsTransformer("3wt");
+        // Each leg has its own set of temporary limits, so the scalings must be indexed per leg.
+        twt.getLeg1().getOrCreateSelectedOperationalLimitsGroup().newCurrentLimits()
+                .setPermanentLimit(5000)
+                .beginTemporaryLimit().setName("leg1-600").setAcceptableDuration(600).setValue(10000).endTemporaryLimit()
+                .beginTemporaryLimit().setName("leg1-60").setAcceptableDuration(60).setValue(15000).endTemporaryLimit()
+                .add();
+        twt.getLeg2().getOrCreateSelectedOperationalLimitsGroup().newCurrentLimits()
+                .setPermanentLimit(5000)
+                .beginTemporaryLimit().setName("leg2-600").setAcceptableDuration(600).setValue(10000).endTemporaryLimit()
+                .add();
+        twt.getLeg3().getOrCreateSelectedOperationalLimitsGroup().newCurrentLimits()
+                .setPermanentLimit(5000)
+                .beginTemporaryLimit().setName("leg3-60").setAcceptableDuration(60).setValue(10000).endTemporaryLimit()
+                .add();
+        assertEquals(Map.of(), limitNamesBySide(runWithCurrentLimitScalings(network), "3wt"));
+
+        // Only the 600 s temporary limits are scaled: leg 1 (as its second temporary limit) and leg 2, not leg 3.
+        LimitScaling on600s = LimitScaling.builder(LimitType.CURRENT, 0.001)
+                .withLimitDurationCriteria(new EqualityTemporaryDurationCriterion(600))
+                .build();
+        assertEquals(Map.of(ThreeSides.ONE, "leg1-600", ThreeSides.TWO, "leg2-600"),
+                limitNamesBySide(runWithCurrentLimitScalings(network, on600s), "3wt"));
+
+        // Only the 60 s temporary limits are scaled: leg 1 (as its first temporary limit) and leg 3, not leg 2.
+        LimitScaling on60s = LimitScaling.builder(LimitType.CURRENT, 0.001)
+                .withLimitDurationCriteria(new EqualityTemporaryDurationCriterion(60))
+                .build();
+        assertEquals(Map.of(ThreeSides.ONE, "leg1-60", ThreeSides.THREE, "leg3-60"),
+                limitNamesBySide(runWithCurrentLimitScalings(network, on60s), "3wt"));
+    }
+
+    @Test
+    void testLimitScalingsOnTieLinesNominalVoltagePerSide() {
+        // Side 1 of t12 is in vl1 (380 kV), side 2 in vl3 (400 kV).
+        Network network = BoundaryFactory.createWithTieLine();
+        TieLine tieLine = network.getTieLine("t12");
+        tieLine.getOrCreateSelectedOperationalLimitsGroup1().newCurrentLimits().setPermanentLimit(10000).add();
+        tieLine.getOrCreateSelectedOperationalLimitsGroup2().newCurrentLimits().setPermanentLimit(10000).add();
+
+        LimitScaling on380kV = LimitScaling.builder(LimitType.CURRENT, 0.001)
+                .withNetworkElementCriteria(new IdentifiableCriterion(new AtLeastOneNominalVoltageCriterion(VoltageInterval.between(370., 390., true, true))))
+                .build();
+        assertEquals(Set.of(ThreeSides.ONE), sidesOf(runWithCurrentLimitScalings(network, on380kV), "t12"));
+
+        LimitScaling on400kV = LimitScaling.builder(LimitType.CURRENT, 0.001)
+                .withNetworkElementCriteria(new IdentifiableCriterion(new AtLeastOneNominalVoltageCriterion(VoltageInterval.between(390., 410., true, true))))
+                .build();
+        assertEquals(Set.of(ThreeSides.TWO), sidesOf(runWithCurrentLimitScalings(network, on400kV), "t12"));
+    }
+
+    @Test
+    void testLimitScalingsOnBoundaryLines() {
+        Network network = BoundaryFactory.create();
+        network.getBoundaryLine("bl1").getOrCreateSelectedOperationalLimitsGroup().newCurrentLimits().setPermanentLimit(10000).add();
+        assertEquals(Set.of(), sidesOf(runWithCurrentLimitScalings(network), "bl1"));
+
+        LimitScaling limitScaling = LimitScaling.builder(LimitType.CURRENT, 0.001).build();
+        assertEquals(Set.of(ThreeSides.ONE), sidesOf(runWithCurrentLimitScalings(network, limitScaling), "bl1"));
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void testPhaseTapChangerContingency(boolean dcFastMode) {
@@ -5236,10 +5357,12 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
         OpenLoadFlowParameters.create(loadFlowParameters)
                 .setLowImpedanceBranchMode(OpenLoadFlowParameters.LowImpedanceBranchMode.REPLACE_BY_ZERO_IMPEDANCE_LINE);
 
-        network.getLine("l14")
-                .setR(0.0)
+        Line l14 = network.getLine("l14");
+        l14.setR(0.0)
                 .setX(0.0)
                 .getTerminal(side).disconnect();
+        l14.getOrCreateSelectedOperationalLimitsGroup1().newCurrentLimits().setPermanentLimit(1).add();
+        l14.getOrCreateSelectedOperationalLimitsGroup2().newCurrentLimits().setPermanentLimit(1).add();
         List<Contingency> contingencies = List.of(Contingency.line("l12"));
 
         List<StateMonitor> monitors = List.of(new StateMonitor(ContingencyContext.all(), Set.of("l14"), Collections.emptySet(), Collections.emptySet()));
@@ -5255,6 +5378,109 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
             assertEquals(0, connectedSideI, DELTA_I);
             assertTrue(Double.isNaN(openSideP));
         }
+        assertTrue(result.getPreContingencyResult().getLimitViolationsResult().getLimitViolations().stream().noneMatch(v -> v.getSubjectId().equals("l14")));
+        assertTrue(result.getPostContingencyResults().getFirst().getLimitViolationsResult().getLimitViolations().stream().noneMatch(v -> v.getSubjectId().equals("l14")));
+    }
+
+    private static LimitViolation assertViolation(List<LimitViolation> violations, String subjectId, LimitViolationType type, ThreeSides side, double expectedValue) {
+        LimitViolation violation = violations.stream()
+                .filter(v -> v.getSubjectId().equals(subjectId) && v.getLimitType() == type && v.getSide() == side)
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("No " + type + " violation on " + subjectId + " side " + side));
+        assertEquals(expectedValue, violation.getValue(), type == LimitViolationType.CURRENT ? DELTA_I : DELTA_POWER);
+        return violation;
+    }
+
+    @ParameterizedTest(name = "DC = {0}")
+    @ValueSource(booleans = {false, true})
+    void testZeroImpedanceBranchViolations(boolean dc) {
+        Network network = createWith3BusesNonImpedantSubNetwork();
+        // impedant line in parallel of l34: tripping it increases the flow through zero impedance branch l23
+        network.newLine()
+                .setId("l54")
+                .setBus1("b5")
+                .setConnectableBus1("b5")
+                .setBus2("b4")
+                .setConnectableBus2("b4")
+                .setR(0)
+                .setX(0.1)
+                .add();
+        network.getLine("l23").getOrCreateSelectedOperationalLimitsGroup1().newActivePowerLimits().setPermanentLimit(0.8).add();
+        network.getLine("l25").getOrCreateSelectedOperationalLimitsGroup1().newCurrentLimits().setPermanentLimit(100).add();
+        network.getLine("l25").getOrCreateSelectedOperationalLimitsGroup2().newApparentPowerLimits().setPermanentLimit(0.1).add();
+
+        LoadFlowParameters lfParameters = new LoadFlowParameters().setDc(dc);
+        OpenLoadFlowParameters.create(lfParameters)
+                .setSlackBusSelectionMode(SlackBusSelectionMode.NAME)
+                .setSlackBusId("b6_vl_0")
+                .setLowImpedanceBranchMode(OpenLoadFlowParameters.LowImpedanceBranchMode.REPLACE_BY_ZERO_IMPEDANCE_LINE);
+        SecurityAnalysisParameters saParameters = new SecurityAnalysisParameters().setLoadFlowParameters(lfParameters);
+
+        List<Contingency> contingencies = List.of(Contingency.line("l54"));
+        List<Action> actions = List.of(new TerminalsConnectionAction("open_l12", "l12", true));
+        List<OperatorStrategy> operatorStrategies = List.of(new OperatorStrategy("strategy", ContingencyContext.specificContingency("l54"), new TrueCondition(), List.of("open_l12")));
+
+        SecurityAnalysisResult result = runSecurityAnalysis(network, contingencies, Collections.emptyList(), saParameters, operatorStrategies, actions, ReportNode.NO_OP);
+
+        // apparent power limits are not checked in DC (no reactive power)
+        List<LimitViolation> preViolations = result.getPreContingencyResult().getLimitViolationsResult().getLimitViolations();
+        assertEquals(dc ? 1 : 2, preViolations.size());
+        assertViolation(preViolations, "l25", LimitViolationType.CURRENT, ThreeSides.ONE, dc ? 1443.376 : 1715.784);
+        if (!dc) {
+            assertViolation(preViolations, "l25", LimitViolationType.APPARENT_POWER, ThreeSides.TWO, 2.572);
+        }
+
+        // all the flow to b4 goes through l23 which is now overloaded
+        List<LimitViolation> postViolations = result.getPostContingencyResults().getFirst().getLimitViolationsResult().getLimitViolations();
+        assertEquals(dc ? 2 : 3, postViolations.size());
+        assertViolation(postViolations, "l23", LimitViolationType.ACTIVE_POWER, ThreeSides.ONE, 1.0);
+        assertViolation(postViolations, "l25", LimitViolationType.CURRENT, ThreeSides.ONE, dc ? 1732.051 : 2079.084);
+        if (!dc) {
+            assertViolation(postViolations, "l25", LimitViolationType.APPARENT_POWER, ThreeSides.TWO, 3.080);
+        }
+
+        // opening l12 removes l25 violations, l23 is still overloaded
+        List<LimitViolation> postActionViolations = result.getOperatorStrategyResults().getFirst().getLimitViolationsResult().getLimitViolations();
+        assertEquals(1, postActionViolations.size());
+        assertViolation(postActionViolations, "l23", LimitViolationType.ACTIVE_POWER, ThreeSides.ONE, 1.0);
+    }
+
+    @ParameterizedTest(name = "DC = {0}")
+    @ValueSource(booleans = {false, true})
+    void testZeroImpedanceThreeWindingsTransformerLegViolation(boolean dc) {
+        Network network = createWithNonImpedantThreeWindingsTransformer();
+        network.getThreeWindingsTransformer("t3wt").getLeg3().getOrCreateSelectedOperationalLimitsGroup().newCurrentLimits().setPermanentLimit(1000).add();
+
+        LoadFlowParameters lfParameters = new LoadFlowParameters().setDc(dc);
+        OpenLoadFlowParameters.create(lfParameters)
+                .setSlackBusSelectionMode(SlackBusSelectionMode.NAME)
+                .setSlackBusId("b6_vl_0")
+                .setLowImpedanceBranchMode(OpenLoadFlowParameters.LowImpedanceBranchMode.REPLACE_BY_ZERO_IMPEDANCE_LINE);
+
+        SecurityAnalysisResult result = runSecurityAnalysis(network, List.of(), Collections.emptyList(), lfParameters);
+
+        List<LimitViolation> violations = result.getPreContingencyResult().getLimitViolationsResult().getLimitViolations();
+        assertEquals(1, violations.size());
+        assertViolation(violations, "t3wt", LimitViolationType.CURRENT, ThreeSides.THREE, dc ? 1732.051 : 2091.290);
+    }
+
+    /**
+     * l25 is part of a zero impedance subnetwork and l56 is not. Both carry about 2090 A, have a 3000 A limit
+     * and get a 0.5 limit scaling, so both must be reported as violated.
+     */
+    @Test
+    void testLimitScalingsOnZeroImpedanceBranch() {
+        Network network = createWith3BusesNonImpedantSubNetwork();
+        network.getLine("l25").getOrCreateSelectedOperationalLimitsGroup1().newCurrentLimits().setPermanentLimit(3000).add();
+        network.getLine("l56").getOrCreateSelectedOperationalLimitsGroup1().newCurrentLimits().setPermanentLimit(3000).add();
+        List<LimitScaling> limitScalings = List.of(LimitScaling.builder(LimitType.CURRENT, 0.5).build());
+
+        SecurityAnalysisResult result = runSecurityAnalysis(network, Collections.emptyList(), Collections.emptyList(), limitScalings, new SecurityAnalysisParameters());
+
+        List<LimitViolation> violations = result.getPreContingencyResult().getLimitViolationsResult().getLimitViolations();
+        assertEquals(2, violations.size());
+        assertEquals(0.5, assertViolation(violations, "l25", LimitViolationType.CURRENT, ThreeSides.ONE, 2091.290).getLimitScaling());
+        assertEquals(0.5, assertViolation(violations, "l56", LimitViolationType.CURRENT, ThreeSides.ONE, 2085.417).getLimitScaling());
     }
 
     @ParameterizedTest(name = "DC = {0}")
