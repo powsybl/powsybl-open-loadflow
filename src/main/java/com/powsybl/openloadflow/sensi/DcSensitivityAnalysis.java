@@ -556,9 +556,6 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
     }
 
     private LfNetworkParameters overrideUnsupportedParameters(LoadFlowParameters lfParameters, OpenLoadFlowParameters lfParametersExt) {
-        if (lfParameters.getComponentMode() != LoadFlowParameters.ComponentMode.MAIN_SYNCHRONOUS) {
-            warnOverridenParameter("componentMode", lfParameters.getComponentMode().name(), LoadFlowParameters.ComponentMode.MAIN_SYNCHRONOUS.name());
-        }
         if (lfParametersExt.getLowImpedanceBranchMode() != OpenLoadFlowParameters.LowImpedanceBranchMode.REPLACE_BY_MIN_IMPEDANCE_LINE) {
             warnOverridenParameter("lowImpedanceBranchMode", lfParametersExt.getLowImpedanceBranchMode().name(), OpenLoadFlowParameters.LowImpedanceBranchMode.REPLACE_BY_MIN_IMPEDANCE_LINE.name());
         }
@@ -580,7 +577,6 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
                 .setTransformerReactivePowerControl(false)      // not used in DC (no warning log needed)
                 .setShuntVoltageControl(false)                  // not used in DC (no warning log needed)
                 .setReactiveLimits(false)                       // not used in DC (no warning log needed)
-                .setComponentMode(LoadFlowParameters.ComponentMode.MAIN_SYNCHRONOUS)
                 .setMinImpedance(true)
                 .setPhaseControl(false)
                 .setHvdcAcEmulation(lfParameters.isHvdcAcEmulation()) // linear droop model only, saturation is not handled
@@ -873,9 +869,9 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
         // note that the number of columns in the matrix depends on the number of distinct branches affected by the action elements
         DenseMatrix actionsStates = ComputedElement.calculateElementsStates(loadFlowContext, actionElementsIndexByLfAction.values().stream().flatMap(Collection::stream).toList());
 
-        // Report the pre-contingency component status (folded from writeSynchronousComponentStatus).
+        // Report the pre-contingency component status
         resultWriter.writeStateStatus(-1, -1, lfNetwork.getNumCC(), lfNetwork.getSynchronousNetworks().getFirst().getNumSC(),
-                LoadFlowResult.ComponentResult.Status.NO_CALCULATION, "DC linear update");
+                LoadFlowResult.ComponentResult.Status.CONVERGED, "DC linear update");
 
         if (parameters.getOperatorStrategiesCalculationMode() != SensitivityOperatorStrategiesCalculationMode.ONLY_OPERATOR_STRATEGIES) {
             // calculate sensitivity values for pre-contingency network

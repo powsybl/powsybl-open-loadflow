@@ -952,11 +952,6 @@ public class AcSensitivityAnalysis extends AbstractSensitivityAnalysis<AcVariabl
                 });
             }
         }
-
-        // Report states that had no impact on a component.
-        for (StateIndex stateWithNoImpact : statesWithNoImpact) {
-            resultWriter.writeStateStatus(stateWithNoImpact.contingencyIndex(), stateWithNoImpact.operatorStrategyIndex(), -1, -1, LoadFlowResult.ComponentResult.Status.NO_CALCULATION, "");
-        }
     }
 
     private record StateIndex(int contingencyIndex, int operatorStrategyIndex) {
