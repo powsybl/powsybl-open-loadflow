@@ -46,7 +46,7 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
 
     // All additional terms that are not vectorized (SingleEquationTerms) stored in different views
     private final Map<Integer, List<SingleEquationTerm<V, E>>> singleTermsByTermElementNum = new TreeMap<>();
-    private final Map<Integer, AdditionalSingleTermsByEquation> singleTermsByEquationElementNum = new TreeMap<>();
+    private final TreeMap<Integer, AdditionalSingleTermsByEquation> singleTermsByEquationElementNum = new TreeMap<>();
 
     private EquationDerivativeVector equationDerivativeVector;
 
@@ -484,9 +484,59 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
         matrixElementIndexes.reset();
     }
 
+    private void derEquationWithoutAdditionalTerms(int elementNum, Matrix matrix, boolean recomputeRows) {
+        int column = getElementNumToColumn(elementNum);
+        int cellIndexStart = equationDerivativeVector.cellIndexByEquationElementNum[elementNum];
+        int cellIndexCount = equationDerivativeVector.nbCellsByEquationElementNum[elementNum];
+        for (int cellIndex = cellIndexStart;
+             cellIndex < cellIndexStart + cellIndexCount;
+             cellIndex++) {
+            int row = equationDerivativeVector.rowsByCell[cellIndex];
+            if (row != -1) {
+                fillMatrix(matrix, recomputeRows, column, row, equationDerivativeVector.valuesByCell[cellIndex]);
+            }
+        }
+    }
+
+    private void derEquationWithAdditionalTerms(int elementNum, AdditionalSingleTermsByEquation additionalTerms, Matrix matrix, boolean recomputeRows) {
+        int column = getElementNumToColumn(elementNum);
+        double value;
+        int[] additionalRows = additionalTerms.variableRows.clone(); // Cloning to erase one by one computed cells
+        double[] additionalDers = additionalTerms.derValues;
+        // Filling all the cells that have been computed in EquationDerivativeVector
+        int cellIndexStart = equationDerivativeVector.cellIndexByEquationElementNum[elementNum];
+        int cellIndexCount = equationDerivativeVector.nbCellsByEquationElementNum[elementNum];
+        for (int cellIndex = cellIndexStart;
+             cellIndex < cellIndexStart + cellIndexCount;
+             cellIndex++) {
+            int row = equationDerivativeVector.rowsByCell[cellIndex];
+            if (row != -1) {
+                value = equationDerivativeVector.valuesByCell[cellIndex];
+                for (int i = 0; i < additionalRows.length; i++) {
+                    if (additionalRows[i] == row) {
+                        value += additionalDers[i];
+                        additionalRows[i] = -1; // removing this row to keep only remaining cells to compute
+                    }
+                }
+                fillMatrix(matrix, recomputeRows, column, row, value);
+            }
+        }
+        // Filling remaining cells that were not in the EquationDerivativeVector (the independent additional terms)
+        if (additionalTerms.hasIndependentTerms || recomputeRows) {
+            for (int i = 0; i < additionalRows.length; i++) {
+                if (additionalRows[i] != -1) {
+                    if (recomputeRows) {
+                        additionalTerms.hasIndependentTerms = true;
+                    }
+                    fillMatrix(matrix, recomputeRows, column, additionalRows[i], additionalDers[i]);
+                }
+            }
+        }
+    }
+
     public void der(Matrix matrix, boolean recomputeRows, boolean recomputeActiveStatuses) {
         Objects.requireNonNull(matrix);
-        buildEquationDerivativeVectors(); // only called at first computation, never reinitialized for the same equation system
+        buildEquationDerivativeVectors(); // only called at first computation, never reinitialized for the same equation system (unless adding or removing EquationTerms)
         if (recomputeRows) { // If recomputeRows, jacobian matrix structure changed, der is reinitialized
             matrixElementIndexes.reset();
         }
@@ -505,7 +555,6 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
                 continue;
             }
 
-            int column = getElementNumToColumn(elementNum);
             boolean hasAdditionalTermsToCompute = false;
             if (hasSingleEquationTerms[elementNum]) {
                 var it = itAdditional.next();
@@ -514,63 +563,22 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
                 }
                 additionalTerms = it.getValue();
                 if (recomputeRows) {
+                    // Independent terms will be detected when filling the matrix
+                    additionalTerms.hasIndependentTerms = false;
                     additionalTerms.updateAdditionalTermsVariables();
                     additionalTerms.updateAdditionalTermsRows();
                 }
                 additionalTerms.updateAdditionalTermsDer(recomputeActiveStatuses);
                 // If there are independent terms, we should process it even if it is inactive to fill the corresponding
                 // cell of the matrix (with a zero)
-                hasAdditionalTermsToCompute = additionalTerms.hasActiveTerms || additionalTerms.hasIndependentTerms;
+                hasAdditionalTermsToCompute = additionalTerms.hasActiveTerms || additionalTerms.hasIndependentTerms || recomputeRows;
             }
 
-            // for each equation of the array we already have the list of terms to derive and its variable sorted
-            // by variable row (required by solvers)
-            int row;
             if (!hasAdditionalTermsToCompute) {
                 // fast way without additional terms
-                int cellIndexStart = equationDerivativeVector.cellIndexByEquationElementNum[elementNum];
-                int cellIndexCount = equationDerivativeVector.nbCellsByEquationElementNum[elementNum];
-                for (int cellIndex = cellIndexStart;
-                     cellIndex < cellIndexStart + cellIndexCount;
-                     cellIndex++) {
-                    row = equationDerivativeVector.rowsByCell[cellIndex];
-                    if (row != -1) {
-                        fillMatrix(matrix, recomputeRows, column, row, equationDerivativeVector.valuesByCell[cellIndex]);
-                    }
-                }
+                derEquationWithoutAdditionalTerms(elementNum, matrix, recomputeRows);
             } else {
-                double value;
-                int[] additionalRows = additionalTerms.variableRows.clone(); // Cloning to erase one by one computed cells
-                double[] additionalDers = additionalTerms.derValues;
-                // Filling all the cells that have been computed in EquationDerivativeVector
-                int cellIndexStart = equationDerivativeVector.cellIndexByEquationElementNum[elementNum];
-                int cellIndexCount = equationDerivativeVector.nbCellsByEquationElementNum[elementNum];
-                for (int cellIndex = cellIndexStart;
-                     cellIndex < cellIndexStart + cellIndexCount;
-                     cellIndex++) {
-                    row = equationDerivativeVector.rowsByCell[cellIndex];
-                    if (row != -1) {
-                        value = equationDerivativeVector.valuesByCell[cellIndex];
-                        for (int i = 0; i < additionalRows.length; i++) {
-                            if (additionalRows[i] == row) {
-                                value += additionalDers[i];
-                                additionalRows[i] = -1; // removing this row to keep only remaining cells to compute
-                            }
-                        }
-                        fillMatrix(matrix, recomputeRows, column, row, value);
-                    }
-                }
-                // Filling remaining cells that were not in the EquationDerivativeVector (the independent additional terms)
-                if (additionalTerms.hasIndependentTerms || recomputeRows) {
-                    for (int i = 0; i < additionalRows.length; i++) {
-                        if (additionalRows[i] != -1) {
-                            if (recomputeRows) {
-                                additionalTerms.hasIndependentTerms = true;
-                            }
-                            fillMatrix(matrix, recomputeRows, column, additionalRows[i], additionalDers[i]);
-                        }
-                    }
-                }
+                derEquationWithAdditionalTerms(elementNum, additionalTerms, matrix, recomputeRows);
             }
         }
     }
