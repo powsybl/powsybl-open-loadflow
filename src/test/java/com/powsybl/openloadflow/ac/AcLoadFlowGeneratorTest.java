@@ -106,6 +106,20 @@ class AcLoadFlowGeneratorTest {
     }
 
     @Test
+    void testGeneratorTanPhiWithReactiveLimits() {
+        Network network = FourBusNetworkFactory.createBaseNetwork();
+        Generator g1 = network.getGenerator("g1");
+        g1.newVoltageRegulation().withMode(RegulationMode.REACTIVE_POWER_PER_ACTIVE_POWER)
+                .withSlope(0.3)
+                .build();
+        g1.newMinMaxReactiveLimits().setMinQ(-0.4).setMaxQ(0.5).add();
+        LoadFlowResult result = loadFlowRunner.run(network, runParameters);
+        assertTrue(result.isFullyConverged());
+        assertActivePowerEquals(-3.331, g1.getTerminal());
+        assertReactivePowerEquals(-0.5, g1.getTerminal());
+    }
+
+    @Test
     void testGeneratorForceTargetQInDiagram() {
         Network network = FourBusNetworkFactory.createBaseNetwork();
         Generator g1 = network.getGenerator("g1");

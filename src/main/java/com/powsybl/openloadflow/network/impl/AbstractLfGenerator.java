@@ -201,7 +201,7 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
     }
 
     protected double checkIfForcedInReactiveLimits(double targetQ) {
-        if (forceTargetQInReactiveLimits) {
+        if (forceTargetQInReactiveLimits || !Double.isNaN(tanPhi)) {
             double computedTargetQ = targetQ;
             double minQ = getMinQ();
             double maxQ = getMaxQ();
