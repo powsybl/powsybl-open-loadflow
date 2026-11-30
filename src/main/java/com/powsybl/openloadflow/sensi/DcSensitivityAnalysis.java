@@ -113,13 +113,13 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
         }
         actions.stream().filter(LfGeneratorAction.class::isInstance).map(action -> ((LfGeneratorAction) action).getGenerator().getBus()).filter(Objects::nonNull).forEach(busesToSave::add);
         actions.stream().filter(LfLoadAction.class::isInstance).map(action -> ((LfLoadAction) action).getLfLoad().getBus()).filter(Objects::nonNull).forEach(busesToSave::add);
-        List<BusState> busStates = busesToSave.isEmpty() ? Collections.emptyList() : ElementState.save(busesToSave, BusState::save);
+        // DC slack redistribution and generator/load actions only change active-power state of these buses.
+        List<BusDcState> busStates = ElementState.save(busesToSave, BusDcState::save);
 
         double[] dx = WoodburyEngine.runDcLoadFlowWithModifiedTargetVector(loadFlowContext, disabledNetwork, actions, reportNode);
 
-        if (!busStates.isEmpty()) {
-            ElementState.restore(busStates);
-        }
+        // nothing to restore if there is neither slack distribution nor generator/load action
+        ElementState.restore(busStates);
 
         return new DenseMatrix(dx.length, 1, dx);
     }
@@ -312,20 +312,24 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
                                                    allContingencyElements, contingenciesStates, hvdcElements.states(), actionElements, actionsStates);
         int operatorStrategyIndex = operatorStrategy != null ? operatorStrategy.getIndex() : -1;
         int contingencyIndex = contingency != null ? contingency.getIndex() : -1;
-        if (contingency != null && contingency.getGeneratorIdsToLose().isEmpty() && contingency.getLoadIdsToLose().isEmpty()) {
+        // Only injection-loss contingencies apply mutations to the full LF network. Preventive actions and
+        // branch-only contingencies use matrix corrections and, when needed, scoped DC slack redistribution.
+        boolean hasInjectionLoss = contingency != null
+                && (!contingency.getGeneratorIdsToLose().isEmpty() || !contingency.getLoadIdsToLose().isEmpty());
+        if (!hasInjectionLoss) {
             DenseMatrix newFlowStates = flowStates;
             // we need to recompute the factor states because the connectivity changed
             if (rhsChangedAfterConnectivityBreak) {
                 newFactorStates = calculateFactorStates(loadFlowContext, factorGroups, participatingElements);
             }
 
-            // get the lost phase tap changers for this contingency
-            Set<LfBranch> lostPhaseControllers = contingency.getBranchIdsToOpen().keySet().stream()
-                    .filter(element -> !elementsToReconnect.contains(element))
-                    .map(contingencyElementByBranch::get)
-                    .map(ComputedContingencyElement::getLfBranch)
-                    .filter(LfBranch::hasPhaseControllerCapability)
-                    .collect(Collectors.toSet());
+            Set<LfBranch> lostPhaseControllers = contingency == null ? Collections.emptySet()
+                    : contingency.getBranchIdsToOpen().keySet().stream()
+                            .filter(element -> !elementsToReconnect.contains(element))
+                            .map(contingencyElementByBranch::get)
+                            .map(ComputedContingencyElement::getLfBranch)
+                            .filter(LfBranch::hasPhaseControllerCapability)
+                            .collect(Collectors.toSet());
 
             // if a phase tap changer or an HVDC line in AC emulation is lost, if the connectivity has changed, or if there are
             // PST, generator or load actions, we must recompute load flows
@@ -340,7 +344,8 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
             engine.toPostContingencyAndOperatorStrategyStates(newFactorStates);
             calculateSensitivityValues(factors, newFactorStates, newFlowStates, contingency, operatorStrategy, resultWriter, disabledNetwork);
             // write contingency status
-            var status = contingency.hasNoImpact() ? LoadFlowResult.ComponentResult.Status.NO_CALCULATION : LoadFlowResult.ComponentResult.Status.CONVERGED;
+            var status = contingency != null && contingency.hasNoImpact()
+                    ? LoadFlowResult.ComponentResult.Status.NO_CALCULATION : LoadFlowResult.ComponentResult.Status.CONVERGED;
             resultWriter.writeStateStatus(contingencyIndex, operatorStrategyIndex, lfNetwork.getNumCC(),
                     lfNetwork.getSynchronousNetworks().getFirst().getNumSC(), status, "");
         } else {
