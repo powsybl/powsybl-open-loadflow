@@ -161,9 +161,10 @@ public class ReductionEngine {
             if (tw3 != null) {
                 tw3.remove();
             }
-        } else {
-            Connectable<?> branch = network.getConnectable(lfBranch.getId());
-            branch.remove();
+        } else if (lfBranch instanceof LfBranchImpl) {
+            network.getConnectable(lfBranch.getId()).remove();
+        } else if (lfBranch instanceof LfTieLineBranch) {
+            network.getTieLine(lfBranch.getId()).remove();
         }
     }
 
