@@ -12,6 +12,7 @@ import com.powsybl.contingency.ContingencyContext;
 import com.powsybl.contingency.strategy.OperatorStrategy;
 import com.powsybl.contingency.strategy.condition.TrueCondition;
 import com.powsybl.iidm.network.Network;
+import com.powsybl.iidm.network.regulation.RegulationMode;
 import com.powsybl.iidm.serde.NetworkSerDe;
 import com.powsybl.iidm.serde.test.MetrixTutorialSixBusesFactory;
 import com.powsybl.loadflow.LoadFlowParameters;
@@ -49,7 +50,9 @@ class DcSensitivityAnalysisPreventiveStateTest extends AbstractSensitivityAnalys
         var vl = network.getVoltageLevel("VL2");
         vl.getNodeBreakerView().newInternalConnection().setNode1(0).setNode2(4).add();
         vl.newGenerator().setId("G2").setNode(4).setMinP(0).setMaxP(500).setTargetP(100)
-                .setTargetQ(40).setVoltageRegulatorOn(true).setTargetV(400).add();
+                .setLocalTargetQ(40).setLocalTargetV(400)
+                .newVoltageRegulation().withMode(RegulationMode.VOLTAGE).withRegulating(true).add()
+                .add();
         var parameters = createParameters(true, "VL1_0", true);
         parameters.getLoadFlowParameters().setBalanceType(balanceType);
         List<Action> actions = List.of(new SwitchAction("openC", "C", true),
