@@ -77,7 +77,7 @@ public class LfVscConverterStationImpl extends AbstractLfGenerator implements Lf
             return hvdcDanglingInIidm ? 0 : super.getTargetP();
         } else {
             if (hvdc.isAcEmulation()) {
-                if (hvdc.isDisabled() || hvdc.getBus1().isDisabled() || hvdc.getBus2().isDisabled()) {
+                if (hvdc.isDisabled()) {
                     return 0;
                 }
                 return switch (hvdc.getAcEmulationControl().getAcEmulationStatus()) {
