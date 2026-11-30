@@ -40,6 +40,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.io.IOException;
 
+import static com.powsybl.openloadflow.network.LfStaticVarCompensatorAssert.assertStaticVarCompensatorsConsistent;
 import static com.powsybl.openloadflow.test.LoadFlowAssert.*;
 import static org.junit.jupiter.api.Assertions.*;
 
