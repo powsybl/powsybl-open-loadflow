@@ -12,7 +12,6 @@ import com.powsybl.iidm.network.ReactiveLimits;
 import com.powsybl.iidm.network.regulation.RegulationMode;
 import com.powsybl.openloadflow.network.*;
 import com.powsybl.openloadflow.util.PerUnit;
-import com.powsybl.openloadflow.util.Reports;
 
 import java.util.Objects;
 import java.util.Optional;

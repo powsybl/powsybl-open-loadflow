@@ -27,7 +27,6 @@ import com.powsybl.loadflow.LoadFlowParameters;
 import com.powsybl.loadflow.LoadFlowResult;
 import com.powsybl.math.matrix.MatrixFactory;
 import com.powsybl.math.matrix.SparseMatrixFactory;
-import com.powsybl.openloadflow.CommonTestConfig;
 import com.powsybl.openloadflow.OpenLoadFlowParameters;
 import com.powsybl.openloadflow.ac.AcLoadFlowContext;
 import com.powsybl.openloadflow.ac.AcLoadFlowParameters;
@@ -36,12 +35,14 @@ import com.powsybl.openloadflow.ac.solver.NewtonRaphsonStoppingCriteriaType;
 import com.powsybl.openloadflow.graph.EvenShiloachGraphDecrementalConnectivityFactory;
 import com.powsybl.openloadflow.graph.GraphConnectivityFactory;
 import com.powsybl.openloadflow.graph.dtree.DTreeGraphConnectivityFactory;
+import com.powsybl.openloadflow.lf.PowsyblOpenLoadFlowReportResourceBundle;
 import com.powsybl.openloadflow.network.*;
 import com.powsybl.openloadflow.network.impl.Networks;
 import com.powsybl.openloadflow.sa.extensions.ContingencyLoadFlowParameters;
-import com.powsybl.openloadflow.util.LoadFlowAssert;
+import com.powsybl.openloadflow.test.CommonTestConfig;
+import com.powsybl.openloadflow.test.LoadFlowAssert;
+import com.powsybl.openloadflow.test.networks.*;
 import com.powsybl.openloadflow.util.PerUnit;
-import com.powsybl.openloadflow.util.report.PowsyblOpenLoadFlowReportResourceBundle;
 import com.powsybl.security.PostContingencyComputationStatus;
 import com.powsybl.security.SecurityAnalysisParameters;
 import com.powsybl.security.SecurityAnalysisResult;
@@ -67,7 +68,7 @@ import java.util.concurrent.CompletionException;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
 
-import static com.powsybl.openloadflow.util.LoadFlowAssert.*;
+import static com.powsybl.openloadflow.test.LoadFlowAssert.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -123,6 +124,43 @@ class OpenSecurityAnalysisWithActionsTest extends AbstractOpenSecurityAnalysisTe
                 saParameters, Collections.emptyList(), Collections.emptyList(), reportNode);
 
         assertReportEquals("/detailedNrReportSecurityAnalysis.txt", reportNode);
+    }
+
+    @Test
+    void testZeroImpedanceBranchFlowsRestoredBetweenContingenciesReport() throws IOException {
+        // the zero impedance branch dummy flows found by the g3 contingency must not be reused as starting point of the
+        // l12bis contingency: as bus voltages, they have to be restored to their pre-contingency values
+        Network network = ZeroImpedanceNetworkFactory.createWithGeneratorBehindNonImpedantBranch();
+        network.newLine()
+                .setId("l12bis")
+                .setBus1("b1")
+                .setConnectableBus1("b1")
+                .setBus2("b2")
+                .setConnectableBus2("b2")
+                .setR(1)
+                .setX(20)
+                .add();
+
+        List<Contingency> contingencies = List.of(new Contingency("g3", new GeneratorContingency("g3")),
+                                                  new Contingency("l12bis", new BranchContingency("l12bis")));
+
+        LoadFlowParameters lfParameters = new LoadFlowParameters()
+                .setDistributedSlack(false);
+        OpenLoadFlowParameters openLoadFlowParameters = new OpenLoadFlowParameters();
+        openLoadFlowParameters.setReportedFeatures(Set.of(OpenLoadFlowParameters.ReportedFeatures.NEWTON_RAPHSON_SECURITY_ANALYSIS));
+        lfParameters.addExtension(OpenLoadFlowParameters.class, openLoadFlowParameters);
+
+        SecurityAnalysisParameters saParameters = new SecurityAnalysisParameters();
+        saParameters.setLoadFlowParameters(lfParameters);
+
+        ReportNode reportNode = ReportNode.newRootReportNode()
+                .withResourceBundles(PowsyblOpenLoadFlowReportResourceBundle.BASE_NAME, PowsyblTestReportResourceBundle.TEST_BASE_NAME)
+                .withMessageTemplate("testSaReport")
+                .build();
+        runSecurityAnalysis(network, contingencies, Collections.emptyList(),
+                saParameters, Collections.emptyList(), Collections.emptyList(), reportNode);
+
+        assertReportEquals("/zeroImpedanceBranchFlowsRestoredBetweenContingenciesReport.txt", reportNode);
     }
 
     @Test
@@ -1926,6 +1964,58 @@ class OpenSecurityAnalysisWithActionsTest extends AbstractOpenSecurityAnalysisTe
         for (BranchResult branchResult : postContingencyResult.getNetworkResult().getBranchResults()) {
             assertEquals(branchResult.getP1(), operatorStrategyResult.getNetworkResult().getBranchResult(branchResult.getBranchId()).getP1(),
                     LoadFlowAssert.DELTA_POWER, branchResult.getBranchId());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testHvdcActionDoesNotDependOnThePreviousOperatorStrategy(boolean dc) {
+        // the converter stations set point of an HvdcAction should be the flow evaluated at the post-contingency state
+        Network network = HvdcNetworkFactory.createWithHvdcInAcEmulation();
+        List<Contingency> contingencies = List.of(Contingency.generator("g5"));
+        network.getHvdcLine("hvdc34").newExtension(HvdcAngleDroopActivePowerControlAdder.class)
+                .withDroop(180)
+                .withP0(0.f)
+                .withEnabled(true)
+                .add();
+        List<StateMonitor> monitors = createAllBranchesMonitors(network);
+        Action hvdcAction = new HvdcActionBuilder()
+                .withId("hvdcAction")
+                .withHvdcId("hvdc34")
+                .withAcEmulationEnabled(false)
+                .build();
+        Action generatorAction = new GeneratorActionBuilder()
+                .withId("generatorAction")
+                .withGeneratorId("g1")
+                .withActivePowerRelativeValue(true)
+                .withActivePowerValue(1)
+                .build();
+        List<Action> actions = List.of(hvdcAction, generatorAction);
+        OperatorStrategy hvdcOpStrat = new OperatorStrategy("hvdcOpStrat", ContingencyContext.specificContingency("g5"), new TrueCondition(), List.of("hvdcAction"));
+        OperatorStrategy generatorOpStrat = new OperatorStrategy("generatorOpStrat", ContingencyContext.specificContingency("g5"), new TrueCondition(), List.of("generatorAction"));
+        LoadFlowParameters parameters = new LoadFlowParameters().setBalanceType(LoadFlowParameters.BalanceType.PROPORTIONAL_TO_LOAD).setDc(dc);
+        parameters.addExtension(OpenLoadFlowParameters.class, new OpenLoadFlowParameters().setSlackBusPMaxMismatch(0.01));
+        SecurityAnalysisParameters securityAnalysisParameters = new SecurityAnalysisParameters().setLoadFlowParameters(parameters);
+        securityAnalysisParameters.setLoadFlowParameters(parameters);
+
+        // First security analysis with only one operator strategy (hvdcOpStrat)
+        SecurityAnalysisResult result = runSecurityAnalysis(network, contingencies, monitors, securityAnalysisParameters,
+                List.of(hvdcOpStrat), actions, ReportNode.NO_OP);
+        OperatorStrategyResult resultAlone = getOperatorStrategyResult(result, "hvdcOpStrat");
+
+        // Another security analysis with two operator strategies (the second one is hvdcOpStrat)
+        result = runSecurityAnalysis(network, contingencies, monitors, securityAnalysisParameters,
+                List.of(generatorOpStrat, hvdcOpStrat), actions, ReportNode.NO_OP);
+        OperatorStrategyResult resultAfterGenOpStrat = getOperatorStrategyResult(result, "hvdcOpStrat");
+
+        assertEquals(PostContingencyComputationStatus.CONVERGED, resultAlone.getStatus());
+        assertEquals(PostContingencyComputationStatus.CONVERGED, resultAfterGenOpStrat.getStatus());
+
+        // Results should be the same
+        for (BranchResult branchResult : resultAlone.getNetworkResult().getBranchResults()) {
+            double p1Alone = branchResult.getP1();
+            double p1AfterGenOpStrat = resultAfterGenOpStrat.getNetworkResult().getBranchResult(branchResult.getBranchId()).getP1();
+            assertEquals(p1Alone, p1AfterGenOpStrat, 1e-9);
         }
     }
 

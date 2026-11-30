@@ -15,16 +15,17 @@ import com.powsybl.iidm.network.Terminal;
 import com.powsybl.iidm.network.regulation.RegulationMode;
 import com.powsybl.iidm.network.test.EurostagTutorialExample1Factory;
 import com.powsybl.loadflow.*;
-import com.powsybl.openloadflow.CommonTestConfig;
 import com.powsybl.openloadflow.OpenLoadFlowParameters;
 import com.powsybl.openloadflow.OpenLoadFlowProvider;
-import com.powsybl.openloadflow.ServiceParameterResolver;
 import com.powsybl.openloadflow.ac.solver.MaxVoltageChangeStateVectorScaling;
 import com.powsybl.openloadflow.ac.solver.StateVectorScalingMode;
 import com.powsybl.openloadflow.graph.dtree.DTreeGraphConnectivityFactory;
+import com.powsybl.openloadflow.lf.PowsyblOpenLoadFlowReportResourceBundle;
 import com.powsybl.openloadflow.network.*;
-import com.powsybl.openloadflow.util.LoadFlowAssert;
-import com.powsybl.openloadflow.util.report.PowsyblOpenLoadFlowReportResourceBundle;
+import com.powsybl.openloadflow.test.CommonTestConfig;
+import com.powsybl.openloadflow.test.LoadFlowAssert;
+import com.powsybl.openloadflow.test.ServiceParameterResolver;
+import com.powsybl.openloadflow.test.networks.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -129,6 +130,30 @@ class AcLoadFlowReportTest {
 
         assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().get(0).getStatus());
         LoadFlowAssert.assertReportEquals("/transformerReactivePowerControlOuterLoopReport.txt", reportNode);
+    }
+
+    @Test
+    void testZeroImpedanceBranchesOuterLoopReport() throws IOException {
+        // dummy flows of zero impedance branches must be restored on outer loop Newton-Raphson warm start,
+        // otherwise initial P and Q mismatches of the non impedant sub network are equal to the branch flows
+        Network network = ZeroImpedanceNetworkFactory.createWithGeneratorBehindNonImpedantBranch();
+        ReportNode reportNode = ReportNode.newRootReportNode()
+                .withResourceBundles(PowsyblOpenLoadFlowReportResourceBundle.BASE_NAME, PowsyblTestReportResourceBundle.TEST_BASE_NAME)
+                .withMessageTemplate("testReport")
+                .build();
+        var lfParameters = new LoadFlowParameters()
+                .setDistributedSlack(false);
+        var olfParameters = OpenLoadFlowParameters.create(lfParameters);
+        olfParameters.setReportedFeatures(Set.of(OpenLoadFlowParameters.ReportedFeatures.NEWTON_RAPHSON_LOAD_FLOW));
+
+        LoadFlowProvider provider = new OpenLoadFlowProvider(commonTestConfig.matrixFactory(), new DTreeGraphConnectivityFactory<>());
+        LoadFlow.Runner runner = new LoadFlow.Runner(provider);
+        LoadFlowRunParameters runParameters = new LoadFlowRunParameters().setParameters(lfParameters)
+                .setReportNode(reportNode);
+        LoadFlowResult result = runner.run(network, runParameters);
+
+        assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().get(0).getStatus());
+        LoadFlowAssert.assertReportEquals("/zeroImpedanceBranchesOuterLoopReport.txt", reportNode);
     }
 
     @Test
@@ -512,6 +537,7 @@ class AcLoadFlowReportTest {
                               Bus Id: b1_vl_0 (nominalVoltage=400kV)
                               Bus V: 1 pu, 0 rad
                               Bus injection: 70 MW, 0 MVar
+                     Outer loop AcDcConverterPowerLimits
                      Outer loop ReactiveLimits
                      AC load flow completed successfully (solverStatus=CONVERGED, outerloopStatus=STABLE)
             """, reportNode);

@@ -7,7 +7,8 @@
  */
 package com.powsybl.openloadflow.network;
 
-import com.powsybl.openloadflow.ac.equations.AbstractHvdcAcEmulationFlowEquationTerm;
+import com.powsybl.commons.PowsyblException;
+import com.powsybl.iidm.network.util.HvdcUtils;
 import com.powsybl.openloadflow.util.Evaluable;
 import com.powsybl.openloadflow.util.PerUnit;
 
@@ -15,6 +16,15 @@ import com.powsybl.openloadflow.util.PerUnit;
  * @author Anne Tilloy {@literal <anne.tilloy at rte-france.com>}
  */
 public interface LfHvdc extends LfElement, LfCopyable<LfHvdc, LfNetwork> {
+
+    static double getAbsActivePowerWithLosses(double pController, double lossController, double lossNonController, double r) {
+        double lineInputPower = (1 - lossController) * Math.abs(pController);
+        return (1 - lossNonController) * (lineInputPower - getHvdcLineLosses(lineInputPower, r));
+    }
+
+    private static double getHvdcLineLosses(double lineInputPower, double r) {
+        return HvdcUtils.getHvdcLineLosses(lineInputPower, 1, r);
+    }
 
     class AcEmulationControl {
         public enum AcEmulationStatus {
@@ -30,6 +40,8 @@ public interface LfHvdc extends LfElement, LfCopyable<LfHvdc, LfNetwork> {
         private final double pMaxFromCS1toCS2;
         private final double pMaxFromCS2toCS1;
         private AcEmulationStatus acEmulationStatus = AcEmulationStatus.LINEAR_MODE;
+        private double computedAcEmulationP1;
+        private double computedAcEmulationP2;
 
         public AcEmulationControl(LfHvdc hvdc, double droop, double p0, double pMaxFromCS1toCS2, double pMaxFromCS2toCS1) {
             this.hvdc = hvdc;
@@ -37,6 +49,8 @@ public interface LfHvdc extends LfElement, LfCopyable<LfHvdc, LfNetwork> {
             this.p0 = p0 / PerUnit.SB;
             this.pMaxFromCS1toCS2 = pMaxFromCS1toCS2 / PerUnit.SB;
             this.pMaxFromCS2toCS1 = pMaxFromCS2toCS1 / PerUnit.SB;
+            this.computedAcEmulationP1 = Double.NaN;
+            this.computedAcEmulationP2 = Double.NaN;
         }
 
         public AcEmulationControl(LfHvdc hvdc, AcEmulationControl other) {
@@ -46,6 +60,8 @@ public interface LfHvdc extends LfElement, LfCopyable<LfHvdc, LfNetwork> {
             this.pMaxFromCS1toCS2 = other.pMaxFromCS1toCS2;
             this.pMaxFromCS2toCS1 = other.pMaxFromCS2toCS1;
             this.acEmulationStatus = other.acEmulationStatus;
+            this.computedAcEmulationP1 = other.computedAcEmulationP1;
+            this.computedAcEmulationP2 = other.computedAcEmulationP2;
         }
 
         public double getDroop() {
@@ -77,7 +93,7 @@ public interface LfHvdc extends LfElement, LfCopyable<LfHvdc, LfNetwork> {
             double lossController = controllerStation.getLossFactor() / 100;
             double lossNonController = nonControllerStation.getLossFactor() / 100;
             double pNonController = computeLoss ?
-                    -AbstractHvdcAcEmulationFlowEquationTerm.getAbsActivePowerWithLosses(pController, lossController, lossNonController, lineResistance)
+                    -getAbsActivePowerWithLosses(pController, lossController, lossNonController, lineResistance)
                     : -pController;
             // VSC are in load convention
             controllerStation.setTargetP(-pController);
@@ -100,18 +116,42 @@ public interface LfHvdc extends LfElement, LfCopyable<LfHvdc, LfNetwork> {
             hvdc.updateAcEmulationStatus(AcEmulationStatus.LINEAR_MODE);
         }
 
+        public void computeAcEmulationActivePowerFlow() {
+            if (!hvdc.isDisabled()) {
+                computedAcEmulationP1 = hvdc.getP1().eval();
+                computedAcEmulationP2 = hvdc.getP2().eval();
+            } else {
+                throw new PowsyblException("AC Emulation active power flow cannot be computed on a disabled HVDC");
+            }
+        }
+
+        public double getComputedAcEmulationP1() {
+            return computedAcEmulationP1;
+        }
+
+        public double getComputedAcEmulationP2() {
+            return computedAcEmulationP2;
+        }
+
+        public void setComputedAcEmulationP1(double computedAcEmulationP1) {
+            this.computedAcEmulationP1 = computedAcEmulationP1;
+        }
+
+        public void setComputedAcEmulationP2(double computedAcEmulationP2) {
+            this.computedAcEmulationP2 = computedAcEmulationP2;
+        }
+
         public void switchToFrozenState(boolean computeLoss) {
-            double p1 = hvdc.getP1().eval();
-            double p2 = hvdc.getP2().eval();
+            computeAcEmulationActivePowerFlow();
             // Checking if linear mode overpasses operating limits
-            if (p1 > getPMaxFromCS1toCS2()) {
+            if (computedAcEmulationP1 > getPMaxFromCS1toCS2()) {
                 setVscTargetP(getPMaxFromCS1toCS2(), hvdc.getConverterStation1(), hvdc.getConverterStation2(), hvdc.getR(), computeLoss);
-            } else if (p2 > getPMaxFromCS2toCS1()) {
+            } else if (computedAcEmulationP2 > getPMaxFromCS2toCS1()) {
                 setVscTargetP(getPMaxFromCS2toCS1(), hvdc.getConverterStation2(), hvdc.getConverterStation1(), hvdc.getR(), computeLoss);
             } else {
                 // If not, freezing at current linear position
-                hvdc.getConverterStation1().setTargetP(-p1);
-                hvdc.getConverterStation2().setTargetP(-p2);
+                hvdc.getConverterStation1().setTargetP(-computedAcEmulationP1);
+                hvdc.getConverterStation2().setTargetP(-computedAcEmulationP2);
             }
             hvdc.updateAcEmulationStatus(AcEmulationStatus.FROZEN);
         }

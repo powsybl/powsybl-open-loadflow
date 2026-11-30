@@ -9,7 +9,6 @@ package com.powsybl.openloadflow.network.impl;
 
 import com.powsybl.iidm.network.*;
 import com.powsybl.openloadflow.network.*;
-import com.powsybl.openloadflow.sa.LimitScalingManager;
 import com.powsybl.openloadflow.util.Evaluable;
 import net.jafama.FastMath;
 import org.slf4j.Logger;
@@ -68,6 +67,10 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
 
     protected LfAsymLine asymLine;
 
+    private double dummyP = Double.NaN;
+
+    private double dummyQ = Double.NaN;
+
     private static final String LIMIT_TYPE_UNSUPPORTED_TEMPLATE = "Getting %s limits is not supported.";
 
     protected AbstractLfBranch(LfNetwork network, LfBus bus1, LfBus bus2, PiModel piModel, LfNetworkParameters parameters) {
@@ -101,6 +104,8 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
         this.disabled = other.disabled;
         this.phaseControlEnabled = other.phaseControlEnabled;
         this.voltageControlEnabled = other.voltageControlEnabled;
+        this.dummyP = other.dummyP;
+        this.dummyQ = other.dummyQ;
     }
 
     @Override
@@ -160,6 +165,47 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
                     getLimitScalings(side, limitScalingManager, loadingLimits)));
         }
         return limits;
+    }
+
+    /**
+     * <p>Create the list of the limit scalings to use for each limit:
+     * <ul>
+     *  <li>the value for the permanent limit is stored at index 0, values for the temporary limits are stored from index 1;</li>
+     *  <li>if no scaling is detected for a limit, the corresponding value is set to 1;</li>
+     *  <li>if several LimitScalings are applicable for the same limit, the last one is used;</li>
+     * </ul></p>
+     * <p>This method may return an empty list when no scaling apply.</p>
+     */
+    protected static double[] createLimitScalings(LimitScalingManager limitScalingManager, LoadingLimits limits, double nominalV) {
+        if (limits == null) {
+            return new double[] {};
+        }
+        if (limits.getLimitType() != LimitType.CURRENT) {
+            return new double[] {};
+        }
+        if (limitScalingManager == null || limitScalingManager.isEmpty()) {
+            return new double[] {};
+        }
+        // Initialize the array of the scalings with 1s
+        double[] limitScalings = new double[limits.getTemporaryLimits().size() + 1];
+        Arrays.fill(limitScalings, 1.);
+        for (LimitScalingManager.TerminalLimitScaling terminalLimitScaling : limitScalingManager.getTerminalLimitScalings()) {
+            if (terminalLimitScaling.nominalV().contains(nominalV)) {
+                if (terminalLimitScaling.isPermanent()) {
+                    limitScalings[0] = terminalLimitScaling.scaling();
+                }
+                if (terminalLimitScaling.acceptableDuration() != null) {
+                    int i = 1; // temporary limit's scalings will be stored starting from index 1
+                    for (LoadingLimits.TemporaryLimit temporaryLimit : limits.getTemporaryLimits()) {
+                        if (terminalLimitScaling.acceptableDuration().contains(temporaryLimit.getAcceptableDuration())) {
+                            limitScalings[i] = terminalLimitScaling.scaling();
+                        }
+                        i++;
+                    }
+                }
+            }
+        }
+        return limitScalings;
     }
 
     public <T extends LoadingLimits> List<LfLimitsGroup> getLimits1(LimitType type, Supplier<Map<String, T>> loadingLimitsSupplier, LimitScalingManager limitScalingManager) {
@@ -345,6 +391,26 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
     @Override
     public void setA1(Evaluable a1) {
         this.a1 = a1;
+    }
+
+    @Override
+    public double getDummyP() {
+        return dummyP;
+    }
+
+    @Override
+    public void setDummyP(double dummyP) {
+        this.dummyP = dummyP;
+    }
+
+    @Override
+    public double getDummyQ() {
+        return dummyQ;
+    }
+
+    @Override
+    public void setDummyQ(double dummyQ) {
+        this.dummyQ = dummyQ;
     }
 
     public Optional<GeneratorReactivePowerControl> getGeneratorReactivePowerControl() {

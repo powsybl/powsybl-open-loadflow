@@ -10,11 +10,10 @@ package com.powsybl.openloadflow.network.impl;
 import com.powsybl.commons.PowsyblException;
 import com.powsybl.iidm.network.*;
 import com.powsybl.iidm.network.extensions.ActivePowerControl;
-import com.powsybl.iidm.network.regulation.RegulationMode;
 import com.powsybl.openloadflow.network.*;
 import com.powsybl.openloadflow.network.LfAsymGenerator;
+import com.powsybl.openloadflow.network.util.NetworkReports;
 import com.powsybl.openloadflow.util.PerUnit;
-import com.powsybl.openloadflow.util.Reports;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -93,6 +92,7 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
         this.reference = other.reference;
         this.extrapolateReactiveLimits = other.extrapolateReactiveLimits;
         this.forceTargetQInReactiveLimits = other.forceTargetQInReactiveLimits;
+        this.isTargetQForcedInReactiveLimits = other.isTargetQForcedInReactiveLimits;
         this.tanPhi = other.tanPhi;
     }
 
@@ -211,11 +211,11 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
                 computedTargetQ = maxQ;
             }
             if (!isTargetQForcedInReactiveLimits && targetQ != computedTargetQ) { // Logging and reporting only on first update to avoid too much messages
-                String message = Reports.reportGeneratorWithUpdatedTargetQ(network.getReportNode(), this, targetQ * PerUnit.SB, maxQ * PerUnit.SB);
+                String message = NetworkReports.reportGeneratorWithUpdatedTargetQ(network.getReportNode(), this, targetQ * PerUnit.SB, maxQ * PerUnit.SB);
                 LOGGER.info(message);
                 isTargetQForcedInReactiveLimits = true;
             }
-            targetQ = computedTargetQ;
+            return computedTargetQ;
         }
         return targetQ;
     }
@@ -376,7 +376,7 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
         if (!consistency) {
             if (report.detailed) {
                 report.reportGeneratorsDiscardedFromVoltageControlBecauseReactiveRangeIsTooSmall.add(
-                    Reports.createRootReportGeneratorsDiscardedFromVoltageControlBecauseReactiveRangeIsTooSmall(report.firstRootReportNode, this));
+                    NetworkReports.createRootReportGeneratorsDiscardedFromVoltageControlBecauseReactiveRangeIsTooSmall(report.firstRootReportNode, this));
             }
             report.generatorsDiscardedFromVoltageControlBecauseReactiveRangeIsTooSmall++;
         }
@@ -387,7 +387,7 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
         if (parameters.isGeneratorsWithZeroMwTargetAreNotStarted() && Math.abs(getTargetP()) < POWER_EPSILON_SI && getMinP() > POWER_EPSILON_SI) {
             if (report.detailed) {
                 report.reportGeneratorsDiscardedFromVoltageControlBecauseNotStarted.add(
-                    Reports.createRootReportGeneratorsDiscardedFromVoltageControlBecauseNotStarted(report.firstRootReportNode, this));
+                    NetworkReports.createRootReportGeneratorsDiscardedFromVoltageControlBecauseNotStarted(report.firstRootReportNode, this));
             }
             LOGGER.trace("Discard generator '{}' from voltage control because not started (targetP={} MW, minP={} MW)", getId(), getTargetP() * PerUnit.SB, getMinP() * PerUnit.SB);
             report.generatorsDiscardedFromVoltageControlBecauseNotStarted++;
@@ -402,7 +402,7 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
             (getTargetP() < getMinP() || getTargetP() > getMaxP())) {
             if (report.detailed) {
                 report.reportGeneratorsDiscardedFromVoltageControlBecauseTargetPIsOutsideActiveLimits.add(
-                    Reports.createRootReportGeneratorsDiscardedFromVoltageControlBecauseTargetPIsOutsideActiveLimits(report.firstRootReportNode, this));
+                    NetworkReports.createRootReportGeneratorsDiscardedFromVoltageControlBecauseTargetPIsOutsideActiveLimits(report.firstRootReportNode, this));
             }
             LOGGER.trace("Discard generator '{}' from voltage control because targetP is outside active power limits (targetP={} MW, minP={} MW, maxP={} MW)",
                 getId(), getTargetP() * PerUnit.SB, getMinP() * PerUnit.SB, getMaxP() * PerUnit.SB);
@@ -420,7 +420,7 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
             if (report != null) {
                 if (report.detailed) {
                     report.reportGeneratorsDiscardedFromVoltageControlBecauseImplausibleTargetVoltage.add(
-                        Reports.createRootReportGeneratorsDiscardedFromVoltageControlBecauseImplausibleTargetVoltage(report.firstRootReportNode, generatorId, targetV));
+                        NetworkReports.createRootReportGeneratorsDiscardedFromVoltageControlBecauseImplausibleTargetVoltage(report.firstRootReportNode, generatorId, targetV));
                 }
                 report.generatorsDiscardedFromVoltageControlBecauseImplausibleTargetVoltage++;
             }
@@ -483,7 +483,7 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
             if (report != null) {
                 if (report.detailed) {
                     report.reportGeneratorsDiscardedFromActivePowerControlBecauseTargetEqualsToZero.add(
-                        Reports.createRootReportGeneratorsDiscardedFromActivePowerControlBecauseTargetEqualsToZero(report.firstRootReportNode, generatorId, targetP));
+                        NetworkReports.createRootReportGeneratorsDiscardedFromActivePowerControlBecauseTargetEqualsToZero(report.firstRootReportNode, generatorId, targetP));
                 }
                 report.generatorsDiscardedFromActivePowerControlBecauseTargetEqualsToZero++;
             }
@@ -500,7 +500,7 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
             if (report != null) {
                 if (report.detailed) {
                     report.reportGeneratorsDiscardedFromActivePowerControlBecauseMaxPNotPlausible.add(
-                        Reports.createRootReportGeneratorsDiscardedFromActivePowerControlBecauseMaxPNotPlausible(report.firstRootReportNode,
+                        NetworkReports.createRootReportGeneratorsDiscardedFromActivePowerControlBecauseMaxPNotPlausible(report.firstRootReportNode,
                             generatorId, maxP, parameters.getPlausibleActivePowerLimit()));
                 }
                 report.generatorsDiscardedFromActivePowerControlBecauseMaxPNotPlausible++;
@@ -517,7 +517,7 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
             if (report != null) {
                 if (report.detailed) {
                     report.reportGeneratorsDiscardedFromActivePowerControlBecauseTargetPGreaterThanMaxP.add(
-                        Reports.createRootReportGeneratorsDiscardedFromActivePowerControlBecauseTargetPGreaterThanMaxP(report.firstRootReportNode, generatorId, targetP, maxTargetP));
+                        NetworkReports.createRootReportGeneratorsDiscardedFromActivePowerControlBecauseTargetPGreaterThanMaxP(report.firstRootReportNode, generatorId, targetP, maxTargetP));
                 }
                 report.generatorsDiscardedFromActivePowerControlBecauseTargetPGreaterThanMaxP++;
             }
@@ -529,7 +529,7 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
             if (report != null) {
                 if (report.detailed) {
                     report.reportGeneratorsDiscardedFromActivePowerControlBecauseTargetPLowerThanMinP.add(
-                        Reports.createRootReportGeneratorsDiscardedFromActivePowerControlBecauseTargetPLowerThanMinP(report.firstRootReportNode, generatorId, targetP, minTargetP));
+                        NetworkReports.createRootReportGeneratorsDiscardedFromActivePowerControlBecauseTargetPLowerThanMinP(report.firstRootReportNode, generatorId, targetP, minTargetP));
                 }
                 report.generatorsDiscardedFromActivePowerControlBecauseTargetPLowerThanMinP++;
             }
@@ -541,7 +541,7 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
             if (report != null) {
                 if (report.detailed) {
                     report.reportGeneratorsDiscardedFromActivePowerControlBecauseMaxPEqualsMinP.add(
-                        Reports.createRootReportGeneratorsDiscardedFromActivePowerControlBecauseMaxPEqualsMinP(report.firstRootReportNode, generatorId, maxTargetP, minTargetP));
+                        NetworkReports.createRootReportGeneratorsDiscardedFromActivePowerControlBecauseMaxPEqualsMinP(report.firstRootReportNode, generatorId, maxTargetP, minTargetP));
                 }
                 report.generatorsDiscardedFromActivePowerControlBecauseMaxPEqualsMinP++;
             }
