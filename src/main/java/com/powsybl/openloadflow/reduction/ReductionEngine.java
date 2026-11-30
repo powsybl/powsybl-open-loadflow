@@ -16,6 +16,7 @@ import com.powsybl.openloadflow.network.impl.LfLegBranch;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Stream;
 
 /**
  * The Reduction engine.
@@ -55,22 +56,18 @@ public class ReductionEngine {
      */
     public ReductionChanges reduceWithWardEquivalent(WardEquivalent wardEquivalent) {
         // Init list of reduction changes
-        // Retrieve now the list of voltage levels and substations as the following operations may invalidate buses
-        List<VoltageLevel> externalVoltageLevels = zones.getExternalBuses().stream()
+        // Retrieve now the list of voltage levels and substations to remove as the following operations may invalidate buses
+        List<VoltageLevel> voltageLevelsToRemove = Stream.concat(zones.getBoundaryBuses().stream(), zones.getExternalBuses().stream())
             .map(b -> network.getVoltageLevel(b.getVoltageLevelId()))
-            .toList();
-        List<VoltageLevel> boundaryVoltageLevels = zones.getBoundaryBuses().stream()
-            .map(b -> network.getVoltageLevel(b.getVoltageLevelId()))
-            .toList();
-        List<Substation> externalSubstations = externalVoltageLevels.stream()
-            .map(VoltageLevel::getNullableSubstation)
-            .filter(Objects::nonNull)
-            // because an external and a boundary voltage level may be in the same substation
-            .filter(s -> s.getVoltageLevelStream().noneMatch(boundaryVoltageLevels::contains))
             .distinct()
             .toList();
+        List<Substation> boundarySubstations = getBusesSubstations(zones.getBoundaryBuses());
+        List<Substation> externalSubstations = getBusesSubstations(zones.getExternalBuses());
+        List<Substation> substationsToRemove = externalSubstations.stream()
+            .filter(s -> !boundarySubstations.contains(s))
+            .toList();
 
-        // Create a new voltage level for each boundary bus
+        // Create new voltage levels for boundary buses
         for (LfBus boundaryBus : zones.getBoundaryBuses()) {
             String newVlId = boundaryBus.getVoltageLevelId() + equivalentSuffix;
             VoltageLevel newVl = network.getVoltageLevel(newVlId);
@@ -108,20 +105,28 @@ public class ReductionEngine {
             .filter(b -> !zones.getInternalBuses().contains(b.getBus1())
                 && !zones.getInternalBuses().contains(b.getBus2()))
             .forEach(this::removeBranch);
-        externalVoltageLevels.forEach(VoltageLevel::remove);
-        boundaryVoltageLevels.forEach(VoltageLevel::remove);
-        externalSubstations.forEach(Substation::remove);
+        voltageLevelsToRemove.forEach(VoltageLevel::remove);
+        substationsToRemove.forEach(Substation::remove);
 
         // Add equivalents
         List<Line> addedLines = addEquivalentBranches(wardEquivalent.getEquivalentBranches());
         List<ShuntCompensator> addedShuntCompensators = addEquivalentShunts(wardEquivalent.getEquivalentShunts());
         List<Generator> addedGenerators = addEquivalentInjections(wardEquivalent.getEquivalentInjections());
 
-        return new ReductionChanges(externalVoltageLevels, addedLines, addedShuntCompensators, addedGenerators);
+        return new ReductionChanges(voltageLevelsToRemove, addedLines, addedShuntCompensators, addedGenerators);
     }
 
     private String getBusId(LfBus lfBus) {
         return lfBus.getId() + equivalentSuffix;
+    }
+
+    private List<Substation> getBusesSubstations(List<LfBus> buses) {
+        return buses.stream()
+            .map(b -> network.getVoltageLevel(b.getVoltageLevelId()))
+            .map(VoltageLevel::getNullableSubstation)
+            .filter(Objects::nonNull)
+            .distinct()
+            .toList();
     }
 
     private void removeBranch(LfBranch lfBranch) {
