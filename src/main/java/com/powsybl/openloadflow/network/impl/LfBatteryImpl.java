@@ -101,7 +101,7 @@ public final class LfBatteryImpl extends AbstractLfGenerator {
         } else {
             targetQ = (getBattery().isRegulating() ? getBattery().getRegulatingTargetQ() : getBattery().getLocalTargetQ()) / PerUnit.SB;
         }
-        return checkIfForcedInReactiveLimits(targetQ);
+        return checkIfWithinReactiveLimits(targetQ);
     }
 
     @Override

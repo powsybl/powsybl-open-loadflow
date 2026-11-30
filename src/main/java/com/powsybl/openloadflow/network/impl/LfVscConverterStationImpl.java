@@ -124,7 +124,7 @@ public class LfVscConverterStationImpl extends AbstractLfGenerator implements Lf
         } else {
             targetQ = Networks.zeroIfNan(getStation().isRegulating() ? getStation().getRegulatingTargetQ() : getStation().getLocalTargetQ()) / PerUnit.SB;
         }
-        return checkIfForcedInReactiveLimits(targetQ);
+        return checkIfWithinReactiveLimits(targetQ);
     }
 
     @Override

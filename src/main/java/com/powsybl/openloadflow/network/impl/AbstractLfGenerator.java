@@ -64,15 +64,20 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
 
     protected boolean isTargetQForcedInReactiveLimits = false;
 
-    protected final boolean forceTargetQInReactiveLimits;
+    protected boolean checkIfTargetQWithinReactiveLimits;
+
+    protected final boolean isReactiveLimits;
 
     protected double tanPhi = Double.NaN;
 
     protected AbstractLfGenerator(LfNetwork network, double targetP, LfNetworkParameters parameters) {
         super(targetP, targetP);
         this.network = Objects.requireNonNull(network);
+        this.isReactiveLimits = parameters.isReactiveLimits();
         this.extrapolateReactiveLimits = parameters.isExtrapolateReactiveLimits();
-        this.forceTargetQInReactiveLimits = parameters.isForceTargetQInReactiveLimits() && parameters.isReactiveLimits();
+        // If parameter isReactiveLimits is active we should check the reactive limits in two cases:
+        // forceTargetQInReactiveLimits or tanPhi (overriden later in setReactivePowerPerActivePowerControl())
+        this.checkIfTargetQWithinReactiveLimits = parameters.isForceTargetQInReactiveLimits() && isReactiveLimits;
     }
 
     protected AbstractLfGenerator(AbstractLfGenerator other, LfNetwork network) {
@@ -91,7 +96,8 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
         this.referencePriority = other.referencePriority;
         this.reference = other.reference;
         this.extrapolateReactiveLimits = other.extrapolateReactiveLimits;
-        this.forceTargetQInReactiveLimits = other.forceTargetQInReactiveLimits;
+        this.isReactiveLimits = other.isReactiveLimits;
+        this.checkIfTargetQWithinReactiveLimits = other.checkIfTargetQWithinReactiveLimits;
         this.isTargetQForcedInReactiveLimits = other.isTargetQForcedInReactiveLimits;
         this.tanPhi = other.tanPhi;
     }
@@ -200,8 +206,8 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
         return OptionalDouble.empty();
     }
 
-    protected double checkIfForcedInReactiveLimits(double targetQ) {
-        if (forceTargetQInReactiveLimits || !Double.isNaN(tanPhi)) {
+    protected double checkIfWithinReactiveLimits(double targetQ) {
+        if (checkIfTargetQWithinReactiveLimits) {
             double computedTargetQ = targetQ;
             double minQ = getMinQ();
             double maxQ = getMaxQ();
@@ -452,6 +458,9 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
         }
         this.tanPhi = tanPhi;
         this.generatorControlType = GeneratorControlType.REACTIVE_POWER_PER_ACTIVE_POWER;
+        if (isReactiveLimits) {
+            checkIfTargetQWithinReactiveLimits = true;
+        }
     }
 
     @Override

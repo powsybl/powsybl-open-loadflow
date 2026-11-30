@@ -192,7 +192,7 @@ public final class LfGeneratorImpl extends AbstractLfGenerator {
         } else {
             targetQ = Networks.zeroIfNan(getGenerator().getLocalTargetQ()) / PerUnit.SB;
         }
-        return checkIfForcedInReactiveLimits(targetQ);
+        return checkIfWithinReactiveLimits(targetQ);
     }
 
     @Override
