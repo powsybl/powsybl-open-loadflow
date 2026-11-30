@@ -11,7 +11,9 @@ import com.powsybl.iidm.network.*;
 import com.powsybl.openloadflow.network.LfBranch;
 import com.powsybl.openloadflow.network.LfBus;
 import com.powsybl.openloadflow.network.LfNetwork;
+import com.powsybl.openloadflow.network.impl.LfBranchImpl;
 import com.powsybl.openloadflow.network.impl.LfLegBranch;
+import com.powsybl.openloadflow.network.impl.LfTieLineBranch;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -90,14 +92,7 @@ public class ReductionEngine {
                 .add();
 
             // Move the tie-lines to the new voltage level and bus
-            for (LfBranch lfBranch : boundaryBus.getBranches()) {
-                Branch<?> branch = network.getBranch(lfBranch.getId());
-                if (zones.getInternalBuses().contains(lfBranch.getBus1())) {
-                    branch.getTerminal2().getBusBreakerView().moveConnectable(newBus.getId(), true);
-                } else if (zones.getInternalBuses().contains(lfBranch.getBus2())) {
-                    branch.getTerminal1().getBusBreakerView().moveConnectable(newBus.getId(), true);
-                }
-            }
+            boundaryBus.getBranches().forEach(b -> moveBranch(b, newBus));
         }
 
         // Remove external branches, voltage levels and substations
@@ -127,6 +122,35 @@ public class ReductionEngine {
             .filter(Objects::nonNull)
             .distinct()
             .toList();
+    }
+
+    private void moveBranch(LfBranch lfBranch, Bus newBus) {
+        // Check if the branch is connecting an internal bus to a boundary bus.
+        Terminal boundaryTerminal = null;
+        if (lfBranch instanceof LfBranchImpl) {
+            Branch<?> branch = network.getBranch(lfBranch.getId());
+            if (zones.getInternalBuses().contains(lfBranch.getBus1())) {
+                boundaryTerminal = branch.getTerminal2();
+            } else if (zones.getInternalBuses().contains(lfBranch.getBus2())) {
+                boundaryTerminal = branch.getTerminal1();
+            }
+        } else if (lfBranch instanceof LfLegBranch legBranch
+            && lfNetwork.getBranchesByOriginalId(legBranch.getTwt().getId()).stream().anyMatch(
+                l -> zones.getInternalBuses().contains(l.getBus1()))) {
+            boundaryTerminal = legBranch.getTwt().getLeg(legBranch.getOriginalSide().orElseThrow()).getTerminal();
+        } else if (lfBranch instanceof LfTieLineBranch tieLineBranch) {
+            TieLine tieLine = network.getTieLine(tieLineBranch.getId());
+            if (zones.getInternalBuses().contains(tieLineBranch.getBus1())) {
+                boundaryTerminal = tieLine.getTerminal2();
+            } else if (zones.getInternalBuses().contains(tieLineBranch.getBus2())) {
+                boundaryTerminal = tieLine.getTerminal1();
+            }
+        }
+
+        // If that is the case, move the branch terminal on the boundary side to the new bus.
+        if (boundaryTerminal != null) {
+            boundaryTerminal.getBusBreakerView().moveConnectable(newBus.getId(), boundaryTerminal.isConnected());
+        }
     }
 
     private void removeBranch(LfBranch lfBranch) {
