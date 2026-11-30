@@ -116,12 +116,12 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
         // DC slack redistribution and generator/load actions only change active-power state of these buses.
         List<BusDcState> busStates = ElementState.save(busesToSave, BusDcState::save);
 
-        try {
-            double[] dx = WoodburyEngine.runDcLoadFlowWithModifiedTargetVector(loadFlowContext, disabledNetwork, actions, reportNode);
-            return new DenseMatrix(dx.length, 1, dx);
-        } finally {
-            ElementState.restore(busStates);
-        }
+        double[] dx = WoodburyEngine.runDcLoadFlowWithModifiedTargetVector(loadFlowContext, disabledNetwork, actions, reportNode);
+
+        // nothing to restore if there is neither slack distribution nor generator/load action
+        ElementState.restore(busStates);
+
+        return new DenseMatrix(dx.length, 1, dx);
     }
 
     /**
