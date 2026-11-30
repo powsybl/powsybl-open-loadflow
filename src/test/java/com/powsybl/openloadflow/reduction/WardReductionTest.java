@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static com.powsybl.openloadflow.reduction.ReductionUtil.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -30,12 +31,13 @@ class WardReductionTest {
 
     @Test
     void testWardReductionWith4BusNetwork() {
-        testWardReduction(create4BusNetwork(), "GEN1", Set.of("VL1"), Set.of("VL2", "VL3"), Set.of("VL4"));
+        testWardReduction(create4BusNetwork(), "GEN1", Set.of("VL1"), Set.of("VL2", "VL3"), Set.of("VL2", "VL3", "VL4"));
     }
 
     @Test
     void testWardReductionWithIEEE118() {
-        testWardReduction(IeeeCdfNetworkFactory.create118(), "B69-G", getIEEE118InternalVlIds(), getIEEE118BoundaryVlIds(), getIEEE118ExternalVlIds());
+        testWardReduction(IeeeCdfNetworkFactory.create118(), "B69-G", getIEEE118InternalVlIds(), getIEEE118BoundaryVlIds(),
+            Stream.concat(getIEEE118BoundaryVlIds().stream(), getIEEE118ExternalVlIds().stream()).collect(Collectors.toSet()));
     }
 
     private void testWardReduction(Network network, String refGenId, Set<String> internalVlIds, Set<String> boundaryVlIds, Set<String> externalVlIds) {
