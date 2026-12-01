@@ -380,7 +380,7 @@ public class MeasurementAggregator {
      * itself. IIDM does not class an AC/DC converter as an {@code Injection}, yet it injects at its
      * AC bus like one.
      */
-    private static boolean isDevice(Connectable<?> connectable) {
+    static boolean isDevice(Connectable<?> connectable) {
         if (connectable instanceof AcDcConverter<?>) {
             return true;
         }

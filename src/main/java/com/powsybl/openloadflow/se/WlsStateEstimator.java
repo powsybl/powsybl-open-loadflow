@@ -283,7 +283,8 @@ public class WlsStateEstimator {
             int phi = row(bus, AcVariableType.BUS_PHI);
             busResults.add(new WlsResult.BusResult(bus.getId(), bus.getVoltageLevelId(),
                     value(x, v) * bus.getNominalV(),
-                    Math.toDegrees(value(x, phi)),
+                    // no reading involves the angle of a reference bus that is a component by itself
+                    bus.isReference() && v >= 0 && phi < 0 ? 0 : Math.toDegrees(value(x, phi)),
                     estimated(bus, AcEquationType.BUS_TARGET_P),
                     estimated(bus, AcEquationType.BUS_TARGET_Q),
                     standardDeviation(variance, v) * bus.getNominalV(),

@@ -3,31 +3,61 @@
 An AC weighted least squares state estimator built on the same network model, equation
 terms and linear algebra the load flow uses.
 
-The code is experimental and has no provider. It exists to show which parts of this
-repository a state estimator reuses, ahead of the module split described in
+The code is experimental. It exists to show which parts of this repository a state estimator
+reuses, ahead of the module split described in
 [#1525](https://github.com/powsybl/powsybl-open-loadflow/pull/1525).
 
-## Relationship to the PowSyBl Core API
+## Running it
 
 PowSyBl Core has a solver-agnostic `state-estimation-api` module since
 [powsybl-core#4144](https://github.com/powsybl/powsybl-core/pull/4144). It defines three
 operations behind one provider, `analyseObservability`, `estimate` and `detectBadData`,
-along with the parameters and results they exchange.
+along with the parameters and results they exchange. `OpenStateEstimationProvider` is such a
+provider, registered under the name `OpenLoadFlow`:
 
-The types here are already shaped after that API, and the policies and statuses the two share
-are the API's own enums. What is missing is the provider itself: `WlsStateEstimator` becomes the
-engine behind a `StateEstimationProvider` with no change to the types below.
+```java
+StateEstimationResult result = StateEstimation.find("OpenLoadFlow")
+        .estimate(network, new StateEstimationParameters());
+```
 
-| Here | In the API |
+The measurements are read from the `Measurements` extension of the equipment of the network.
+Each synchronous component in scope is loaded as an `LfNetwork` in the bus view, and estimated by
+a `WlsStateEstimator`. Where the network holds detailed DC equipment, the synchronous components
+it ties together are loaded as one `LfNetwork` and estimated together.
+
+Only `estimate` is implemented. `analyseObservability` and `detectBadData` throw an
+`UnsupportedOperationException`.
+
+### Parameters
+
+| Parameter | What the provider does with it |
 |---|---|
-| `WlsParameters`, holding the tolerance, the iteration cap and the two safeguards of the iteration | an `Extension<StateEstimationParameters>` contributed by this provider, since none of them changes what the answer means |
-| `LfMeasurement`, a reading keyed on the `AcEquationType` of what it measures | built from the IIDM measurement extensions a network already carries |
-| `WlsResult`, already shaped after `ComponentResult` and carrying `BusResult` and `BranchResult` in IIDM units | one entry in `StateEstimationResult.getComponentResults()`, with its bus and branch results merged into the network-wide lists |
-| `WlsResult.getStatus()` and `getStatusText()` | `ComponentResult.Status`, which the result holds as is, and its status text |
-| the standard deviations on `WlsResult.BusResult` | `StateEstimationResult.QuantityAccuracy`, for `Quantity.VOLTAGE`. The accuracy of an estimated flow needs the same propagation applied to a branch term and is not reported yet |
-| `WlsResult.MeasurementResult`, one per reading, carrying its residual, its normalized residual and the IIDM measurements it came from | `StateEstimationResult.MeasurementResult`, which names a reading by `getMeasurementId()`, and the input a `BadDataResult` is decided from |
-| nothing yet | `ObservabilityResult`, from a measurement-graph traversal not implemented here |
-| nothing yet | `BadDataResult` itself: the residuals are reported, the test that acts on them is not |
+| `voltageInitMode` | every mode, through the voltage initializers of the load flow. With `PREVIOUS_VALUES` a bus that holds no voltage yet starts flat |
+| `zeroInjectionMode` | `IGNORED` and `HIGH_CONFIDENCE_MEASUREMENT`. `EQUALITY_CONSTRAINT` is refused |
+| `busInjectionPolicy`, `duplicateMeasurementPolicy`, `relativeStandardDeviationFloor` | applied where the measurements are aggregated |
+| `unobservablePolicy` | a component the measurements do not determine at every bus is reported `UNOBSERVABLE` as a whole, or refused under `THROW`. Its observable islands are not estimated on their own, so `ESTIMATE_OBSERVABLE_ISLANDS`, the default, behaves as `SKIP_COMPONENT` |
+| `componentMode` | the component mode of the same name the load flow has. `MAIN_SYNCHRONOUS` is refused on a network with detailed DC equipment |
+| `residualThreshold` | compared with the absolute normalized residual of each measurement |
+| `writeResultsToNetwork` | the result is written with the write-back the API provides |
+
+`checkParameters` returns false for `EQUALITY_CONSTRAINT`, the one setting `estimate` refuses.
+The tolerance, the iteration cap and the two safeguards held by `WlsParameters` keep their
+defaults. There is no parameter extension for them yet.
+
+### Results
+
+| In the result | What it holds |
+|---|---|
+| `ComponentResult` | one per synchronous component. Those estimated together share a status and an iteration count, and each has a reference bus and an objective function value of its own |
+| `BusResult` | every bus of the bus view. The star bus of a three winding transformer and the far end of a boundary line are no buses of the network and are left out |
+| `BranchResult` | lines, two winding transformers and tie lines, and a boundary line that is not half of a tie line, with the network at side 1 |
+| `ThreeWindingsTransformerResult` | the three legs, `NaN` at a leg with no estimate |
+| `InjectionResult` | a shunt compensator, from the voltage at its bus, and a generator, load or other device that is the only one at its bus. The estimate holds the devices of a bus as their sum, so devices that share a bus are not reported |
+| `MeasurementResult` | one per IIDM measurement that went into a reading, in the sign convention of the meter. Meters summed into a bus injection or merged as duplicates each carry the values of that one reading |
+| `QuantityAccuracy` | the standard deviation of each estimated voltage magnitude. The accuracy of a flow or an injection needs the same propagation applied to its terms and is not reported yet |
+
+A component that did not end `ESTIMATED` contributes its `ComponentResult` and nothing else,
+since the state its iteration stopped on is not an estimate.
 
 ## What is implemented
 
@@ -107,7 +137,8 @@ than lumped together, because they call for different things from whoever reads 
   unknown of its own. A branch enters the gain matrix with its admittance squared, so the
   estimator refuses a network holding one below `WlsStateEstimator.MINIMUM_BRANCH_IMPEDANCE`,
   1e-6 per unit, and names it. Loading the network with `LfNetworkParameters.setMinImpedance`
-  and that threshold gives such a branch the smallest impedance the estimate still resolves. On
+  and that threshold gives such a branch the smallest impedance the estimate still resolves,
+  and the provider loads it that way. On
   the IEEE 14 bus network with one line emptied of its impedance and carrying 186 MW, that
   recovers the voltages to 1e-7 per unit. It covers the occasional line, not a network loaded at
   breaker level: a four substation network loaded with its eleven switches already diverged at

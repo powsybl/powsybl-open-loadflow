@@ -9,8 +9,6 @@ package com.powsybl.openloadflow.se;
 
 import com.powsybl.commons.PowsyblException;
 import com.powsybl.ieeecdf.converter.IeeeCdfNetworkFactory;
-import com.powsybl.iidm.network.Connectable;
-import com.powsybl.iidm.network.Injection;
 import com.powsybl.iidm.network.Line;
 import com.powsybl.iidm.network.Network;
 import com.powsybl.iidm.network.Terminal;
@@ -18,16 +16,12 @@ import com.powsybl.iidm.network.ThreeSides;
 import com.powsybl.iidm.network.ThreeWindingsTransformer;
 import com.powsybl.iidm.network.extensions.Measurement;
 import com.powsybl.iidm.network.extensions.Measurements;
-import com.powsybl.iidm.network.extensions.MeasurementsAdder;
 import com.powsybl.iidm.network.test.BoundaryLineNetworkFactory;
 import com.powsybl.iidm.network.test.EurostagTutorialExample1Factory;
 import com.powsybl.iidm.network.test.SvcTestCaseFactory;
 import com.powsybl.iidm.network.test.ThreeWindingsTransformerNetworkFactory;
-import com.powsybl.loadflow.LoadFlow;
 import com.powsybl.loadflow.LoadFlowParameters;
-import com.powsybl.math.matrix.DenseMatrixFactory;
 import com.powsybl.openloadflow.OpenLoadFlowParameters;
-import com.powsybl.openloadflow.OpenLoadFlowProvider;
 import com.powsybl.openloadflow.ac.equations.AcEquationType;
 import com.powsybl.openloadflow.network.LfNetwork;
 import com.powsybl.openloadflow.network.LfNetworkParameters;
@@ -45,6 +39,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
+import static com.powsybl.openloadflow.se.Meters.meter;
+import static com.powsybl.openloadflow.se.Meters.meterWithLoadFlowResult;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -66,23 +62,6 @@ class MeasurementAggregatorTest {
     void setUp() {
         network = IeeeCdfNetworkFactory.create14();
         lfNetwork = Networks.load(network, new LfNetworkParameters()).get(0);
-    }
-
-    private static void meter(Connectable<?> connectable, String id, Measurement.Type type,
-                              ThreeSides side, double value, double standardDeviation) {
-        Measurements<?> extension = (Measurements<?>) connectable.getExtensionByName(Measurements.NAME);
-        if (extension == null) {
-            connectable.newExtension(MeasurementsAdder.class).add();
-            extension = (Measurements<?>) connectable.getExtensionByName(Measurements.NAME);
-        }
-        extension.newMeasurement()
-                .setId(id)
-                .setType(type)
-                .setSide(side)
-                .setValue(value)
-                .setStandardDeviation(standardDeviation)
-                .setValid(true)
-                .add();
     }
 
     private List<LfMeasurement> aggregate(MeasurementAggregation settings) {
@@ -324,29 +303,6 @@ class MeasurementAggregatorTest {
         assertEquals(line.getTerminal1().getP(), flow.p1(), 1e-2);
         assertEquals(line.getTerminal1().getQ(), flow.q1(), 1e-2);
         assertTrue(Math.abs(flow.p1()) > 100, "the line carries real power, so the check is not one of zero against zero");
-    }
-
-    /** Puts a meter on every terminal reading what a load flow found there, so the readings agree with one another. */
-    private static void meterWithLoadFlowResult(Network metered) {
-        meterWithLoadFlowResult(metered, new LoadFlowParameters());
-    }
-
-    private static void meterWithLoadFlowResult(Network metered, LoadFlowParameters parameters) {
-        LoadFlow.Runner runner = new LoadFlow.Runner(new OpenLoadFlowProvider(new DenseMatrixFactory()));
-        assertTrue(runner.run(metered, parameters).isFullyConverged());
-        int count = 0;
-        for (Connectable<?> connectable : metered.getConnectables()) {
-            List<? extends Terminal> terminals = connectable.getTerminals();
-            for (int i = 0; i < terminals.size(); i++) {
-                Terminal terminal = terminals.get(i);
-                ThreeSides side = connectable instanceof Injection ? null : ThreeSides.valueOf(i + 1);
-                double nominalV = terminal.getVoltageLevel().getNominalV();
-                meter(connectable, "p" + count, Measurement.Type.ACTIVE_POWER, side, terminal.getP(), 0.5);
-                meter(connectable, "q" + count, Measurement.Type.REACTIVE_POWER, side, terminal.getQ(), 0.5);
-                meter(connectable, "v" + count, Measurement.Type.VOLTAGE, side, terminal.getBusView().getBus().getV(), 0.01 * nominalV);
-                count++;
-            }
-        }
     }
 
     private static List<LfMeasurement> aggregate(Network other) {
