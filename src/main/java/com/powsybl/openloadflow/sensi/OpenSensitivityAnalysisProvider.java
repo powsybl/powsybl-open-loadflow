@@ -175,7 +175,7 @@ public class OpenSensitivityAnalysisProvider implements SensitivityAnalysisProvi
             .setContingencyPropagation(false)
             .setShuntCompensatorVoltageControlOn(!loadFlowParameters.isDc() && loadFlowParameters.isShuntCompensatorVoltageControlOn())
             .setSlackDistributionOnConformLoad(loadFlowParameters.getBalanceType() == LoadFlowParameters.BalanceType.PROPORTIONAL_TO_CONFORM_LOAD)
-            .setHvdcAcEmulation(!loadFlowParameters.isDc() && loadFlowParameters.isHvdcAcEmulation());
+            .setHvdcAcEmulation(loadFlowParameters.isHvdcAcEmulation());
 
         SensitivityFactorReader decoratedFactorReader = factorReader;
 
@@ -237,6 +237,7 @@ public class OpenSensitivityAnalysisProvider implements SensitivityAnalysisProvi
         }
         analysis.analyse(network, workingVariantId, contingencies, operatorStrategies, actions, creationParameters, variableSets,
                 decoratedFactorReader, resultWriter, sensiReportNode, sensitivityAnalysisParametersExt, computationManager.getExecutor());
+        resultWriter.computationComplete();
         return null;
     }
 

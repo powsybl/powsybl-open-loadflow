@@ -22,9 +22,9 @@ import com.powsybl.iidm.network.extensions.SlackTerminal;
 import com.powsybl.loadflow.*;
 import com.powsybl.math.matrix.MatrixFactory;
 import com.powsybl.math.matrix.SparseMatrixFactory;
+import com.powsybl.openloadflow.ac.AcLoadFlowEngine;
 import com.powsybl.openloadflow.ac.AcLoadFlowParameters;
 import com.powsybl.openloadflow.ac.AcLoadFlowResult;
-import com.powsybl.openloadflow.ac.AcloadFlowEngine;
 import com.powsybl.openloadflow.dc.DcLoadFlowEngine;
 import com.powsybl.openloadflow.dc.DcLoadFlowResult;
 import com.powsybl.openloadflow.graph.GraphConnectivityFactory;
@@ -140,7 +140,7 @@ public class OpenLoadFlowProvider implements LoadFlowProvider {
                     .run();
         } else {
             try (LfNetworkList lfNetworkList = Networks.loadWithReconnectableElements(network, new LfTopoConfig(), acParameters.getNetworkParameters(), reportNode)) {
-                results = AcloadFlowEngine.run(lfNetworkList.getList(), acParameters);
+                results = AcLoadFlowEngine.run(lfNetworkList.getList(), acParameters);
             }
         }
 
@@ -206,7 +206,8 @@ public class OpenLoadFlowProvider implements LoadFlowProvider {
     private void computeZeroImpedanceFlows(LfNetwork network, LoadFlowModel loadFlowModel, double dcPowerFactor) {
         for (LfZeroImpedanceNetwork zeroImpedanceNetwork : network.getZeroImpedanceNetworks(loadFlowModel)) {
             new ZeroImpedanceFlows(zeroImpedanceNetwork.getGraph(), zeroImpedanceNetwork.getSpanningTree(), loadFlowModel, dcPowerFactor)
-                    .computeFlows(false, Map.of());
+                    .compute()
+                    .forEach((branch, flows) -> branch.updateFlows(flows.p1(), flows.q1(), flows.p2(), flows.q2()));
         }
     }
 

@@ -761,9 +761,9 @@ public final class LfReports {
                 .withUntypedValue(CONTROLLER_STATION_ID, controllerStationId)
                 .withUntypedValue(NON_CONTROLLER_STATION_ID, nonControllerStationId)
                 .withUntypedValue("setPoint", setPoint)
-                .withSeverity(TypedValue.INFO_SEVERITY)
+                .withSeverity(TypedValue.DEBUG_SEVERITY)
                 .add();
-        logger.info(node.getMessage());
+        logger.debug(node.getMessage());
     }
 
     public static void reportNoFreezeBecauseHvdcAction(ReportNode reportNode, String hvdcId, Logger logger) {
@@ -779,9 +779,9 @@ public final class LfReports {
         ReportNode node = reportNode.newReportNode()
                 .withMessageTemplate("olf.unfreezeHvdc")
                 .withUntypedValue("ID", hvdcID)
-                .withSeverity(TypedValue.INFO_SEVERITY)
+                .withSeverity(TypedValue.DEBUG_SEVERITY)
                 .add();
-        logger.info(node.getMessage());
+        logger.debug(node.getMessage());
     }
 
     public static ReportNode createRootThreadReport(ReportNode firstRootReport) {
