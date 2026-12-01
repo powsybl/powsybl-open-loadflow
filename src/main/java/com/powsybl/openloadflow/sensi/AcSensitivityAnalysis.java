@@ -1041,6 +1041,15 @@ public class AcSensitivityAnalysis extends AbstractSensitivityAnalysis<AcVariabl
             // we need to force the state vector to be re-initialized from base case network state
             AcStateVectorUtil.initStateVector(lfNetwork, context.getEquationSystem(), context.getParameters().getVoltageInitializer());
 
+            List<LfSensitivityFactor<AcVariableType, AcEquationType>> noImpactFactors = validFactorHolder.getFactorsForContingency(lfNetworkChange.getContingencyId());
+            noImpactFactors.forEach(lfFactor -> {
+                lfFactor.setSensitivityValuePredefinedResult(null);
+                lfFactor.setFunctionPredefinedResult(null);
+                lfFactor.updateStatus();
+            });
+            setPredefinedResults(noImpactFactors, new DisabledNetwork(), null);
+            setFunctionReferences(noImpactFactors);
+
             calculateSensitivityValues(validFactorHolder.getFactorsForContingency(lfNetworkChange.getContingencyId()),
                     factorGroups, factorsStates, lfNetworkChange.getContingencyIndex(), lfNetworkChange.getOperatorStrategyIndex(), resultWriter);
             resultWriter.writeStateStatus(lfNetworkChange.getContingencyIndex(), lfNetworkChange.getOperatorStrategyIndex(),
