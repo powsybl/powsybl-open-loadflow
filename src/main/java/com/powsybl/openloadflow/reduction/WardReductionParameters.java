@@ -9,6 +9,7 @@ package com.powsybl.openloadflow.reduction;
 
 import com.powsybl.loadflow.LoadFlowParameters;
 
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -39,6 +40,7 @@ public class WardReductionParameters {
      * @return this instance for method chaining.
      */
     public WardReductionParameters setLoadFlowParameters(LoadFlowParameters parameters) {
+        Objects.requireNonNull(parameters);
         this.parameters = parameters;
         return this;
     }
@@ -59,6 +61,7 @@ public class WardReductionParameters {
      * @return this instance for method chaining.
      */
     public WardReductionParameters setEquivalentType(WardEquivalentType equivalentType) {
+        Objects.requireNonNull(equivalentType);
         this.equivalentType = equivalentType;
         return this;
     }
@@ -79,6 +82,10 @@ public class WardReductionParameters {
      * @return this instance for method chaining.
      */
     public WardReductionParameters setInternalVoltageLevelIds(Set<String> internalVoltageLevelIds) {
+        Objects.requireNonNull(internalVoltageLevelIds);
+        if (internalVoltageLevelIds.isEmpty()) {
+            throw new IllegalArgumentException("Internal voltage level IDs cannot be empty");
+        }
         this.internalVoltageLevelIds = internalVoltageLevelIds;
         return this;
     }
