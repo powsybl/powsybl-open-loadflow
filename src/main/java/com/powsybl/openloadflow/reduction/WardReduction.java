@@ -59,7 +59,7 @@ public final class WardReduction {
         ZoneDecomposition zones = ZoneDecomposition.decompose(lfNetwork, parameters.getInternalVoltageLevelIds());
 
         // Calculate the Ward equivalent
-        WardEquivalent wardEquivalent = new WardEquivalent(lfNetwork, zones, parameters.getEquivalentType(), matrixFactory);
+        WardEquivalent wardEquivalent = WardEquivalent.calculate(lfNetwork, zones, parameters.getEquivalentType(), matrixFactory);
 
         // Reduce the network with equivalents
         ReductionEngine reductionEngine = new ReductionEngine(network, lfNetwork, zones, parameters.getEquivalentSuffix());

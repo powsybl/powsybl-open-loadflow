@@ -92,7 +92,7 @@ class WardEquivalentTest {
 
         ZoneDecomposition zones = ZoneDecomposition.decompose(lfNetwork, internalVlIds);
 
-        return new WardEquivalent(lfNetwork, zones, WardEquivalentType.STANDARD, new SparseMatrixFactory());
+        return WardEquivalent.calculate(lfNetwork, zones, WardEquivalentType.STANDARD, new SparseMatrixFactory());
     }
 
     private void assertEquivalentBranch(EquivalentBranch branch, String bus1, String bus2, double g, double b) {
