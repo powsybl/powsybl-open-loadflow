@@ -44,12 +44,11 @@ class AcDcDcSwitchTest {
 
     private LoadFlow.Runner loadFlowRunner;
     private LoadFlowParameters parameters;
-    private OpenLoadFlowParameters parametersExt;
 
     private void setParameters() {
         loadFlowRunner = new LoadFlow.Runner(new OpenLoadFlowProvider(new DenseMatrixFactory()));
         parameters = new LoadFlowParameters();
-        parametersExt = OpenLoadFlowParameters.create(parameters).setAcDcNetwork(true);
+        OpenLoadFlowParameters.create(parameters).setAcDcNetwork(true);
     }
 
     @BeforeEach
