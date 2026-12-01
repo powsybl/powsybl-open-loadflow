@@ -68,13 +68,13 @@ class ZoneDecompositionTest {
     @Test
     void testGetInternalVoltageLevelIdsByCountry() {
         Network network = FourBusNetworkFactory.createBaseNetwork();
-        Set<String> internalVlIds = ZoneDecomposition.getInternalVoltageLevelIds(network, Country.FR);
+        Set<String> internalVlIds = ZoneDecomposition.getCountryVoltageLevelIds(network, Country.FR);
         Set<String> expectedInternalVlIds = Set.of("b1_vl", "b2_vl", "b3_vl", "b4_vl");
         assertEquals(expectedInternalVlIds, internalVlIds);
 
         network.getSubstation("b1_s").setCountry(Country.BE);
         network.getSubstation("b2_s").setCountry(Country.BE);
-        internalVlIds = ZoneDecomposition.getInternalVoltageLevelIds(network, Country.FR);
+        internalVlIds = ZoneDecomposition.getCountryVoltageLevelIds(network, Country.FR);
         expectedInternalVlIds = Set.of("b3_vl", "b4_vl");
         assertEquals(expectedInternalVlIds, internalVlIds);
     }
@@ -87,11 +87,11 @@ class ZoneDecompositionTest {
         network.getSubstation("b3_s").setTso("RTE");
         network.getSubstation("b4_s").setTso("RTE");
 
-        Set<String> internalVlIds = ZoneDecomposition.getInternalVoltageLevelIds(network, "ELIA");
+        Set<String> internalVlIds = ZoneDecomposition.getTsoVoltageLevelIds(network, "ELIA");
         Set<String> expectedInternalVlIds = Set.of("b1_vl", "b2_vl");
         assertEquals(expectedInternalVlIds, internalVlIds);
 
-        internalVlIds = ZoneDecomposition.getInternalVoltageLevelIds(network, "RTE");
+        internalVlIds = ZoneDecomposition.getTsoVoltageLevelIds(network, "RTE");
         expectedInternalVlIds = Set.of("b3_vl", "b4_vl");
         assertEquals(expectedInternalVlIds, internalVlIds);
     }

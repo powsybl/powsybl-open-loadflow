@@ -108,7 +108,7 @@ public final class ZoneDecomposition {
      * @return a set of voltage level IDs corresponding to the specified country within the provided network
      * @throws NullPointerException if the provided country is null
      */
-    public static Set<String> getInternalVoltageLevelIds(Network network, Country country) {
+    public static Set<String> getCountryVoltageLevelIds(Network network, Country country) {
         Objects.requireNonNull(country);
         return network.getSubstationStream()
             .filter(s -> s.getNullableCountry() == country)
@@ -125,7 +125,7 @@ public final class ZoneDecomposition {
      * @return a set of voltage level IDs corresponding to the specified TSO within the provided network
      * @throws NullPointerException if the provided TSO is null
      */
-    public static Set<String> getInternalVoltageLevelIds(Network network, String tso) {
+    public static Set<String> getTsoVoltageLevelIds(Network network, String tso) {
         Objects.requireNonNull(tso);
         return network.getSubstationStream()
             .filter(s -> tso.equals(s.getTso()))

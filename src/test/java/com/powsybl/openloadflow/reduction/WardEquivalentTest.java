@@ -31,6 +31,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  */
 class WardEquivalentTest {
 
+    // Empirical tolerance determined with this class tests.
+    private static final double TOLERANCE = 1e-10;
+
     @Test
     void testWardEquivalentWith4BusNetwork() {
         WardEquivalent wardEquivalent = getWardEquivalent(create4BusNetwork(), Set.of("VL1"));
@@ -95,20 +98,20 @@ class WardEquivalentTest {
     private void assertEquivalentBranch(EquivalentBranch branch, String bus1, String bus2, double g, double b) {
         assertEquals(bus1, branch.bus1().getId());
         assertEquals(bus2, branch.bus2().getId());
-        assertEquals(g, branch.g(), 1e-10);
-        assertEquals(b, branch.b(), 1e-10);
+        assertEquals(g, branch.g(), TOLERANCE);
+        assertEquals(b, branch.b(), TOLERANCE);
     }
 
     private void assertEquivalentShunt(EquivalentShunt shunt, String bus, double g, double b) {
         assertEquals(bus, shunt.bus().getId());
-        assertEquals(g, shunt.g(), 1e-10);
-        assertEquals(b, shunt.b(), 1e-10);
+        assertEquals(g, shunt.g(), TOLERANCE);
+        assertEquals(b, shunt.b(), TOLERANCE);
     }
 
     private void assertEquivalentInjection(EquivalentInjection injection, String bus, double p, double q) {
         assertEquals(bus, injection.bus().getId());
-        assertEquals(p, injection.p(), 1e-10);
-        assertEquals(q, injection.q(), 1e-10);
+        assertEquals(p, injection.p(), TOLERANCE);
+        assertEquals(q, injection.q(), TOLERANCE);
     }
 
 }
