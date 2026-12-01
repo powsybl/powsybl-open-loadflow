@@ -43,7 +43,7 @@ class NonImpedantBranchWithBreakerIssueTest {
                 .setNetworkParameters(networkParameters)
                 .setMatrixFactory(commonTestConfig.matrixFactory());
         try (var context = new AcLoadFlowContext(lfNetwork, acLoadFlowParameters)) {
-            new AcloadFlowEngine(context)
+            new AcLoadFlowEngine(context)
                     .run();
         }
         lfNetwork.updateState(new LfNetworkStateUpdateParameters(false, false, false,
@@ -66,7 +66,7 @@ class NonImpedantBranchWithBreakerIssueTest {
                 .setNetworkParameters(networkParameters)
                 .setMatrixFactory(commonTestConfig.matrixFactory());
         try (var context = new AcLoadFlowContext(lfNetwork, acLoadFlowParameters)) {
-            new AcloadFlowEngine(context)
+            new AcLoadFlowEngine(context)
                     .run();
         }
         lfNetwork.updateState(new LfNetworkStateUpdateParameters(false, false, false,

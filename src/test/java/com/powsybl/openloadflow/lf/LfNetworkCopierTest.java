@@ -17,9 +17,9 @@ import com.powsybl.iidm.network.test.PhaseShifterTestCaseFactory;
 import com.powsybl.loadflow.LoadFlowParameters;
 import com.powsybl.openloadflow.OpenLoadFlowParameters;
 import com.powsybl.openloadflow.ac.AcLoadFlowContext;
+import com.powsybl.openloadflow.ac.AcLoadFlowEngine;
 import com.powsybl.openloadflow.ac.AcLoadFlowParameters;
 import com.powsybl.openloadflow.ac.AcLoadFlowResult;
-import com.powsybl.openloadflow.ac.AcloadFlowEngine;
 import com.powsybl.openloadflow.ac.AsymmetricalLoadFlowTest;
 import com.powsybl.openloadflow.graph.dtree.DTreeGraphConnectivityFactory;
 import com.powsybl.openloadflow.network.LfNetwork;
@@ -315,7 +315,7 @@ class LfNetworkCopierTest {
 
     private static AcLoadFlowResult run(LfNetwork network, AcLoadFlowParameters acParameters) {
         try (var context = new AcLoadFlowContext(network, acParameters)) {
-            return new AcloadFlowEngine(context).run();
+            return new AcLoadFlowEngine(context).run();
         }
     }
 

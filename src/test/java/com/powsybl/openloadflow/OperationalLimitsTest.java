@@ -15,8 +15,8 @@ import com.powsybl.iidm.network.test.EurostagTutorialExample1Factory;
 import com.powsybl.iidm.network.test.ThreeWindingsTransformerNetworkFactory;
 import com.powsybl.loadflow.LoadFlowParameters;
 import com.powsybl.openloadflow.ac.AcLoadFlowContext;
+import com.powsybl.openloadflow.ac.AcLoadFlowEngine;
 import com.powsybl.openloadflow.ac.AcLoadFlowParameters;
-import com.powsybl.openloadflow.ac.AcloadFlowEngine;
 import com.powsybl.openloadflow.graph.dtree.DTreeGraphConnectivityFactory;
 import com.powsybl.openloadflow.network.*;
 import com.powsybl.openloadflow.network.impl.Networks;
@@ -67,7 +67,7 @@ class OperationalLimitsTest extends AbstractLoadFlowNetworkFactory {
         AcLoadFlowParameters acParameters = OpenLoadFlowParameters.createAcParameters(network, parameters, parametersExt, commonTestConfig.matrixFactory(),
             new DTreeGraphConnectivityFactory<>());
         try (var context = new AcLoadFlowContext(lfNetwork, acParameters)) {
-            new AcloadFlowEngine(context)
+            new AcLoadFlowEngine(context)
                     .run();
         }
         LfBranch branch1 = lfNetwork.getBranchById("NHV1_NHV2_1");
@@ -108,7 +108,7 @@ class OperationalLimitsTest extends AbstractLoadFlowNetworkFactory {
         AcLoadFlowParameters acParameters = OpenLoadFlowParameters.createAcParameters(network, parameters, parametersExt, commonTestConfig.matrixFactory(),
             new DTreeGraphConnectivityFactory<>());
         try (var context = new AcLoadFlowContext(lfNetwork, acParameters)) {
-            new AcloadFlowEngine(context)
+            new AcLoadFlowEngine(context)
                     .run();
         }
         LfBranch branch = lfNetwork.getBranchById("BL");
@@ -130,7 +130,7 @@ class OperationalLimitsTest extends AbstractLoadFlowNetworkFactory {
         AcLoadFlowParameters acParameters = OpenLoadFlowParameters.createAcParameters(network, parameters, parametersExt, commonTestConfig.matrixFactory(),
             new DTreeGraphConnectivityFactory<>());
         try (var context = new AcLoadFlowContext(lfNetwork, acParameters)) {
-            new AcloadFlowEngine(context)
+            new AcLoadFlowEngine(context)
                     .run();
         }
         LfBranch branch1 = lfNetwork.getBranchById("3WT_leg_1");
@@ -151,7 +151,7 @@ class OperationalLimitsTest extends AbstractLoadFlowNetworkFactory {
         AcLoadFlowParameters acParameters = OpenLoadFlowParameters.createAcParameters(network, parameters, parametersExt, commonTestConfig.matrixFactory(),
             new DTreeGraphConnectivityFactory<>());
         try (var context = new AcLoadFlowContext(lfNetwork, acParameters)) {
-            new AcloadFlowEngine(context)
+            new AcLoadFlowEngine(context)
                     .run();
         }
         LfBranch branch1 = lfNetwork.getBranchById("NHV1_NHV2_1");
@@ -172,7 +172,7 @@ class OperationalLimitsTest extends AbstractLoadFlowNetworkFactory {
         AcLoadFlowParameters acParameters = OpenLoadFlowParameters.createAcParameters(network, parameters, parametersExt, commonTestConfig.matrixFactory(),
             new DTreeGraphConnectivityFactory<>());
         try (var context = new AcLoadFlowContext(lfNetwork, acParameters)) {
-            new AcloadFlowEngine(context)
+            new AcLoadFlowEngine(context)
                     .run();
         }
         LfBranch branch1 = lfNetwork.getBranchById("NHV1_NHV2_1");
@@ -194,7 +194,7 @@ class OperationalLimitsTest extends AbstractLoadFlowNetworkFactory {
         AcLoadFlowParameters acParameters = OpenLoadFlowParameters.createAcParameters(network, parameters, parametersExt, commonTestConfig.matrixFactory(),
             new DTreeGraphConnectivityFactory<>());
         try (var context = new AcLoadFlowContext(lfNetwork, acParameters)) {
-            new AcloadFlowEngine(context)
+            new AcLoadFlowEngine(context)
                     .run();
         }
         LfBranch branch = lfNetwork.getBranchById("BL");
@@ -212,7 +212,7 @@ class OperationalLimitsTest extends AbstractLoadFlowNetworkFactory {
         AcLoadFlowParameters acParameters = OpenLoadFlowParameters.createAcParameters(network, parameters, parametersExt, commonTestConfig.matrixFactory(),
             new DTreeGraphConnectivityFactory<>());
         try (var context = new AcLoadFlowContext(lfNetwork, acParameters)) {
-            new AcloadFlowEngine(context)
+            new AcLoadFlowEngine(context)
                     .run();
         }
         LfBranch branch1 = lfNetwork.getBranchById("3WT_leg_1");

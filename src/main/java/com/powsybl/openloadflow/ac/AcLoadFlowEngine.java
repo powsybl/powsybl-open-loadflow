@@ -38,15 +38,15 @@ import java.util.*;
 /**
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
  */
-public class AcloadFlowEngine implements LoadFlowEngine<AcVariableType, AcEquationType, AcLoadFlowParameters, AcLoadFlowResult> {
+public class AcLoadFlowEngine implements LoadFlowEngine<AcVariableType, AcEquationType, AcLoadFlowParameters, AcLoadFlowResult> {
 
-    private static final Logger LOGGER = LoggerFactory.getLogger(AcloadFlowEngine.class);
+    private static final Logger LOGGER = LoggerFactory.getLogger(AcLoadFlowEngine.class);
 
     private final AcLoadFlowContext context;
 
     private final AcSolverFactory solverFactory;
 
-    public AcloadFlowEngine(AcLoadFlowContext context) {
+    public AcLoadFlowEngine(AcLoadFlowContext context) {
         this.context = Objects.requireNonNull(context);
         this.solverFactory = context.getParameters().getSolverFactory();
     }
@@ -380,7 +380,7 @@ public class AcloadFlowEngine implements LoadFlowEngine<AcVariableType, AcEquati
                 .map(n -> {
                     if (n.getValidity() == LfNetwork.Validity.VALID) {
                         try (AcLoadFlowContext context = new AcLoadFlowContext(n, parameters)) {
-                            return new AcloadFlowEngine(context)
+                            return new AcLoadFlowEngine(context)
                                     .run();
                         }
                     }
