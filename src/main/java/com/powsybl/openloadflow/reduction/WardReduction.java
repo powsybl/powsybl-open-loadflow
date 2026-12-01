@@ -8,15 +8,7 @@
 package com.powsybl.openloadflow.reduction;
 
 import com.powsybl.iidm.network.Network;
-import com.powsybl.loadflow.LoadFlowParameters;
 import com.powsybl.math.matrix.MatrixFactory;
-import com.powsybl.openloadflow.OpenLoadFlowParameters;
-import com.powsybl.openloadflow.ac.AcLoadFlowParameters;
-import com.powsybl.openloadflow.graph.dtree.DTreeGraphConnectivityFactory;
-import com.powsybl.openloadflow.network.LfNetwork;
-import com.powsybl.openloadflow.network.impl.LfNetworkLoaderImpl;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.*;
 
@@ -26,8 +18,6 @@ import java.util.*;
  * @author Romain Courtier {@literal <romain.courtier at rte-france.com>}
  */
 public final class WardReduction {
-
-    private static final Logger LOGGER = LoggerFactory.getLogger(WardReduction.class);
 
     private WardReduction() {
     }
@@ -43,28 +33,14 @@ public final class WardReduction {
         Objects.requireNonNull(network);
         Objects.requireNonNull(parameters);
 
-        // Create a LfNetwork
-        LoadFlowParameters lfParameters = parameters.getLoadFlowParameters();
-        OpenLoadFlowParameters lfParametersExt = OpenLoadFlowParameters.get(lfParameters);
-        AcLoadFlowParameters acLfParameters = OpenLoadFlowParameters.createAcParameters(
-            network, lfParameters, lfParametersExt, matrixFactory, new DTreeGraphConnectivityFactory<>()
-        );
-        List<LfNetwork> lfNetworks = LfNetwork.load(network, new LfNetworkLoaderImpl(), acLfParameters.getNetworkParameters());
-        if (lfNetworks.size() > 1) {
-            LOGGER.warn("More than one LfNetwork found, only the first one will be used");
-        }
-        LfNetwork lfNetwork = lfNetworks.getFirst();
-
         // Compute internal, boundary and external zones
-        ZoneDecomposition zones = ZoneDecomposition.decompose(lfNetwork, parameters.getInternalVoltageLevelIds());
+        ZoneDecomposition zones = ZoneDecomposition.decompose(network, parameters.getInternalVoltageLevelIds(), parameters.getLoadFlowParameters(), matrixFactory);
 
         // Calculate the Ward equivalent
-        WardEquivalent wardEquivalent = WardEquivalent.calculate(lfNetwork, zones, parameters.getEquivalentType(), matrixFactory);
+        WardEquivalent wardEquivalent = WardEquivalent.calculate(zones, parameters.getEquivalentType(), matrixFactory);
 
         // Reduce the network with equivalents
-        ReductionEngine reductionEngine = new ReductionEngine(network, lfNetwork, zones, parameters.getEquivalentSuffix());
-
-        return reductionEngine.reduceWithWardEquivalent(wardEquivalent);
+        return ReductionEngine.reduce(wardEquivalent, parameters.getEquivalentSuffix());
     }
 
 }

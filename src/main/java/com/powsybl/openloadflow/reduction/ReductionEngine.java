@@ -23,30 +23,18 @@ import java.util.stream.Stream;
 /**
  * The Reduction engine.
  *
+ * <p>Perform a network reduction, keeping the zone of interest (the internal zone) preserved
+ * and replacing the external area with calculated equivalents.</p>
+ *
  * @author Romain Courtier {@literal <romain.courtier at rte-france.com>}
  */
-public class ReductionEngine {
-
-    /**
-     * A constant used for labeling equivalent elements within the reduced network.
-     */
-    private final Network network;
-    private final LfNetwork lfNetwork;
-    private final ZoneDecomposition zones;
-    private final String equivalentSuffix;
+public final class ReductionEngine {
 
     /**
      * Create a new ReductionEngine instance for performing network reduction.
      *
-     * @param network The {@link Network} to be reduced.
-     * @param lfNetwork The {@link LfNetwork} used for the reduction operation.
-     * @param zones The {@link ZoneDecomposition} describing the part to keep (internal) and the part to reduce (external)
      */
-    ReductionEngine(Network network, LfNetwork lfNetwork, ZoneDecomposition zones, String equivalentSuffix) {
-        this.network = network;
-        this.lfNetwork = lfNetwork;
-        this.zones = zones;
-        this.equivalentSuffix = equivalentSuffix;
+    private ReductionEngine() {
     }
 
     /**
@@ -54,17 +42,21 @@ public class ReductionEngine {
      * calculated using the Ward reduction method.
      *
      * @param wardEquivalent The {@link WardEquivalent} model.
+     * @param equivalentSuffix The suffix to append to the equivalent names.
      * @return a {@link ReductionChanges} record containing the list of removed voltage levels and added equivalents.
      */
-    public ReductionChanges reduceWithWardEquivalent(WardEquivalent wardEquivalent) {
+    public static ReductionChanges reduce(WardEquivalent wardEquivalent, String equivalentSuffix) {
+        // Retrieve the zones decomposition
+        ZoneDecomposition zones = wardEquivalent.getZones();
+
         // Init list of reduction changes
         // Retrieve now the list of voltage levels and substations to remove as the following operations may invalidate buses
         List<VoltageLevel> voltageLevelsToRemove = Stream.concat(zones.getBoundaryBuses().stream(), zones.getExternalBuses().stream())
-            .map(b -> network.getVoltageLevel(b.getVoltageLevelId()))
+            .map(b -> zones.getNetwork().getVoltageLevel(b.getVoltageLevelId()))
             .distinct()
             .toList();
-        List<Substation> boundarySubstations = getBusesSubstations(zones.getBoundaryBuses());
-        List<Substation> externalSubstations = getBusesSubstations(zones.getExternalBuses());
+        List<Substation> boundarySubstations = getBusesSubstations(zones.getBoundaryBuses(), zones.getNetwork());
+        List<Substation> externalSubstations = getBusesSubstations(zones.getExternalBuses(), zones.getNetwork());
         List<Substation> substationsToRemove = externalSubstations.stream()
             .filter(s -> !boundarySubstations.contains(s))
             .toList();
@@ -72,14 +64,14 @@ public class ReductionEngine {
         // Create new voltage levels for boundary buses
         for (LfBus boundaryBus : zones.getBoundaryBuses()) {
             String newVlId = boundaryBus.getVoltageLevelId() + equivalentSuffix;
-            VoltageLevel newVl = network.getVoltageLevel(newVlId);
+            VoltageLevel newVl = zones.getNetwork().getVoltageLevel(newVlId);
             if (newVl == null) {
-                Substation boundarySubstation = network.getVoltageLevel(boundaryBus.getVoltageLevelId()).getNullableSubstation();
+                Substation boundarySubstation = zones.getNetwork().getVoltageLevel(boundaryBus.getVoltageLevelId()).getNullableSubstation();
                 VoltageLevelAdder vlAdder;
                 if (boundarySubstation != null) {
                     vlAdder = boundarySubstation.newVoltageLevel();
                 } else {
-                    vlAdder = network.newVoltageLevel();
+                    vlAdder = zones.getNetwork().newVoltageLevel();
                 }
                 newVl = vlAdder.setId(newVlId)
                     .setNominalV(boundaryBus.getNominalV())
@@ -88,34 +80,34 @@ public class ReductionEngine {
             }
 
             Bus newBus = newVl.getBusBreakerView().newBus()
-                .setId(getBusId(boundaryBus))
+                .setId(getBusId(boundaryBus, equivalentSuffix))
                 .add();
 
-            // Move the tie-lines to the new voltage level and bus
-            boundaryBus.getBranches().forEach(b -> moveBranch(b, newBus));
+            // Move the internal-boundary branches to the new bus on the boundary side
+            boundaryBus.getBranches().forEach(b -> moveBranch(b, newBus, zones.getNetwork(), zones.getLfNetwork(), zones.getInternalBuses()));
         }
 
         // Remove external branches, voltage levels and substations
-        lfNetwork.getBranches().stream()
+        zones.getLfNetwork().getBranches().stream()
             .filter(b -> !zones.getInternalBuses().contains(b.getBus1())
                 && !zones.getInternalBuses().contains(b.getBus2()))
-            .forEach(this::removeBranch);
+            .forEach(b -> removeBranch(b, zones.getNetwork()));
         voltageLevelsToRemove.forEach(VoltageLevel::remove);
         substationsToRemove.forEach(Substation::remove);
 
         // Add equivalents
-        List<Line> addedLines = addEquivalentBranches(wardEquivalent.getEquivalentBranches());
-        List<ShuntCompensator> addedShuntCompensators = addEquivalentShunts(wardEquivalent.getEquivalentShunts());
-        List<Generator> addedGenerators = addEquivalentInjections(wardEquivalent.getEquivalentInjections());
+        List<Line> addedLines = addEquivalentBranches(wardEquivalent.getEquivalentBranches(), zones.getNetwork(), equivalentSuffix);
+        List<ShuntCompensator> addedShuntCompensators = addEquivalentShunts(wardEquivalent.getEquivalentShunts(), zones.getNetwork(), equivalentSuffix);
+        List<Generator> addedGenerators = addEquivalentInjections(wardEquivalent.getEquivalentInjections(), zones.getNetwork(), equivalentSuffix);
 
         return new ReductionChanges(voltageLevelsToRemove, addedLines, addedShuntCompensators, addedGenerators);
     }
 
-    private String getBusId(LfBus lfBus) {
-        return lfBus.getId() + equivalentSuffix;
+    private static String getBusId(LfBus lfBus, String suffix) {
+        return lfBus.getId() + suffix;
     }
 
-    private List<Substation> getBusesSubstations(List<LfBus> buses) {
+    private static List<Substation> getBusesSubstations(List<LfBus> buses, Network network) {
         return buses.stream()
             .map(b -> network.getVoltageLevel(b.getVoltageLevelId()))
             .map(VoltageLevel::getNullableSubstation)
@@ -124,25 +116,25 @@ public class ReductionEngine {
             .toList();
     }
 
-    private void moveBranch(LfBranch lfBranch, Bus newBus) {
+    private static void moveBranch(LfBranch lfBranch, Bus newBus, Network network, LfNetwork lfNetwork, List<LfBus> internalBuses) {
         // Check if the branch is connecting an internal bus to a boundary bus.
         Terminal boundaryTerminal = null;
         if (lfBranch instanceof LfBranchImpl) {
             Branch<?> branch = network.getBranch(lfBranch.getId());
-            if (zones.getInternalBuses().contains(lfBranch.getBus1())) {
+            if (internalBuses.contains(lfBranch.getBus1())) {
                 boundaryTerminal = branch.getTerminal2();
-            } else if (zones.getInternalBuses().contains(lfBranch.getBus2())) {
+            } else if (internalBuses.contains(lfBranch.getBus2())) {
                 boundaryTerminal = branch.getTerminal1();
             }
         } else if (lfBranch instanceof LfLegBranch legBranch
             && lfNetwork.getBranchesByOriginalId(legBranch.getTwt().getId()).stream().anyMatch(
-                l -> zones.getInternalBuses().contains(l.getBus1()))) {
+                l -> internalBuses.contains(l.getBus1()))) {
             boundaryTerminal = legBranch.getTwt().getLeg(legBranch.getOriginalSide().orElseThrow()).getTerminal();
         } else if (lfBranch instanceof LfTieLineBranch tieLineBranch) {
             TieLine tieLine = network.getTieLine(tieLineBranch.getId());
-            if (zones.getInternalBuses().contains(tieLineBranch.getBus1())) {
+            if (internalBuses.contains(tieLineBranch.getBus1())) {
                 boundaryTerminal = tieLine.getTerminal2();
-            } else if (zones.getInternalBuses().contains(tieLineBranch.getBus2())) {
+            } else if (internalBuses.contains(tieLineBranch.getBus2())) {
                 boundaryTerminal = tieLine.getTerminal1();
             }
         }
@@ -153,7 +145,7 @@ public class ReductionEngine {
         }
     }
 
-    private void removeBranch(LfBranch lfBranch) {
+    private static void removeBranch(LfBranch lfBranch, Network network) {
         // Remove the given branch from the network
         if (lfBranch instanceof LfLegBranch legBranch) {
             ThreeWindingsTransformer tw3 = network.getThreeWindingsTransformer(legBranch.getTwt().getId());
@@ -168,7 +160,7 @@ public class ReductionEngine {
         }
     }
 
-    private List<Line> addEquivalentBranches(List<EquivalentBranch> equivalentBranches) {
+    private static List<Line> addEquivalentBranches(List<EquivalentBranch> equivalentBranches, Network network, String suffix) {
         // Add equivalent branches to the network
         List<Line> addedLines = new ArrayList<>();
 
@@ -178,11 +170,11 @@ public class ReductionEngine {
                 continue;
             }
 
-            Bus bus1 = network.getBusBreakerView().getBus(getBusId(equivalentBranch.bus1));
-            Bus bus2 = network.getBusBreakerView().getBus(getBusId(equivalentBranch.bus2));
+            Bus bus1 = network.getBusBreakerView().getBus(getBusId(equivalentBranch.bus1, suffix));
+            Bus bus2 = network.getBusBreakerView().getBus(getBusId(equivalentBranch.bus2, suffix));
 
             Line line = network.newLine()
-                .setId(equivalentBranch.bus1.getId() + "-" + equivalentBranch.bus2.getId() + "-branch" + equivalentSuffix)
+                .setId(equivalentBranch.bus1.getId() + "-" + equivalentBranch.bus2.getId() + "-branch" + suffix)
                 .setName("Equivalent branch " + equivalentBranch.bus1.getId() + "-" + equivalentBranch.bus2.getId())
                 .setEquivalent(true)
                 .setR(equivalentBranch.g / ySquare)
@@ -199,15 +191,15 @@ public class ReductionEngine {
         return addedLines;
     }
 
-    private List<ShuntCompensator> addEquivalentShunts(List<EquivalentShunt> equivalentShunts) {
+    private static List<ShuntCompensator> addEquivalentShunts(List<EquivalentShunt> equivalentShunts, Network network, String suffix) {
         // Add equivalent shunts to the network
         List<ShuntCompensator> addedShuntCompensators = new ArrayList<>();
 
         for (EquivalentShunt equivalentShunt : equivalentShunts) {
-            Bus bus = network.getBusBreakerView().getBus(getBusId(equivalentShunt.bus));
+            Bus bus = network.getBusBreakerView().getBus(getBusId(equivalentShunt.bus, suffix));
 
             ShuntCompensator shunt = bus.getVoltageLevel().newShuntCompensator()
-                .setId(equivalentShunt.bus.getId() + "-shunt" + equivalentSuffix)
+                .setId(equivalentShunt.bus.getId() + "-shunt" + suffix)
                 .setName("Equivalent shunt " + equivalentShunt.bus.getId())
                 .setEquivalent(true)
                 .setSectionCount(1)
@@ -225,15 +217,15 @@ public class ReductionEngine {
         return addedShuntCompensators;
     }
 
-    private List<Generator> addEquivalentInjections(List<EquivalentInjection> equivalentInjections) {
+    private static List<Generator> addEquivalentInjections(List<EquivalentInjection> equivalentInjections, Network network, String suffix) {
         // Add equivalent injections to the network
         List<Generator> addedGenerators = new ArrayList<>();
 
         for (EquivalentInjection equivalentInjection : equivalentInjections) {
-            Bus bus = network.getBusBreakerView().getBus(getBusId(equivalentInjection.bus));
+            Bus bus = network.getBusBreakerView().getBus(getBusId(equivalentInjection.bus, suffix));
 
             Generator generator = bus.getVoltageLevel().newGenerator()
-                .setId(equivalentInjection.bus.getId() + "-injection" + equivalentSuffix)
+                .setId(equivalentInjection.bus.getId() + "-injection" + suffix)
                 .setName("Equivalent injection " + equivalentInjection.bus.getId())
                 .setEquivalent(true)
                 .setMinP(-Double.MAX_VALUE)

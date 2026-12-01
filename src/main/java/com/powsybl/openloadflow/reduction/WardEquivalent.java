@@ -42,6 +42,7 @@ import java.util.stream.Collectors;
  */
 public final class WardEquivalent {
 
+    private final ZoneDecomposition zones;
     private final List<EquivalentBranch> equivalentBranches;
     private final List<EquivalentShunt> equivalentShunts;
     private final List<EquivalentInjection> equivalentInjections;
@@ -49,11 +50,13 @@ public final class WardEquivalent {
     /**
      * Create a new WardEquivalent instance for the given lists of equivalent branches, shunts and injections.
      *
+     * @param zones The zone decomposition used to calculate the Ward equivalent.
      * @param equivalentBranches The list of equivalent branches from the Ward equivalent calculation.
      * @param equivalentShunts The list of equivalent shunts from the Ward equivalent calculation.
      * @param equivalentInjections The list of equivalent injections from the Ward equivalent calculation.
      */
-    private WardEquivalent(List<EquivalentBranch> equivalentBranches, List<EquivalentShunt> equivalentShunts, List<EquivalentInjection> equivalentInjections) {
+    private WardEquivalent(ZoneDecomposition zones, List<EquivalentBranch> equivalentBranches, List<EquivalentShunt> equivalentShunts, List<EquivalentInjection> equivalentInjections) {
+        this.zones = zones;
         this.equivalentBranches = equivalentBranches;
         this.equivalentShunts = equivalentShunts;
         this.equivalentInjections = equivalentInjections;
@@ -62,19 +65,18 @@ public final class WardEquivalent {
     /**
      * Calculate the WardEquivalent for the given network, zone decomposition, equivalent type and matrix factory.
      *
-     * @param lfNetwork The {@link LfNetwork} for which the admittance matrix is to be created.
      * @param zones The {@link ZoneDecomposition} according to which the admittance matrix is to be partitioned.
      * @param wardEquivalentType The {@link WardEquivalentType} specifying the equivalent to be calculated.
      * @param matrixFactory The {@link MatrixFactory} for creating matrices used in the computations.
      */
-    public static WardEquivalent calculate(LfNetwork lfNetwork, ZoneDecomposition zones, WardEquivalentType wardEquivalentType, MatrixFactory matrixFactory) {
+    public static WardEquivalent calculate(ZoneDecomposition zones, WardEquivalentType wardEquivalentType, MatrixFactory matrixFactory) {
         // Don't calculate the equivalent if the zone decomposition does not contain at least one internal, one boundary and one external bus
         if (zones.getInternalBuses().isEmpty() || zones.getBoundaryBuses().isEmpty() || zones.getExternalBuses().isEmpty()) {
-            return new WardEquivalent(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+            return new WardEquivalent(zones, new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
         }
 
         // Calculate the admittance matrix
-        AdmittanceEquationSystem yEquationSystem = createEquationSystem(lfNetwork, wardEquivalentType);
+        AdmittanceEquationSystem yEquationSystem = createEquationSystem(zones.getLfNetwork(), wardEquivalentType);
         Matrix yMatrix;
         try (AdmittanceMatrix y = AdmittanceMatrix.create(yEquationSystem, matrixFactory)) {
             yMatrix = y.getMatrix().transpose();
@@ -141,7 +143,7 @@ public final class WardEquivalent {
         calculateEquivalentShunts(yeq, zones.getBoundaryBuses(), equivalentShunts);
         calculateEquivalentInjections(ieq, zones.getBoundaryBuses(), equivalentInjections);
 
-        return new WardEquivalent(equivalentBranches, equivalentShunts, equivalentInjections);
+        return new WardEquivalent(zones, equivalentBranches, equivalentShunts, equivalentInjections);
     }
 
     private static AdmittanceEquationSystem createEquationSystem(LfNetwork lfNetwork, WardEquivalentType wardEquivalentType) {
@@ -321,6 +323,15 @@ public final class WardEquivalent {
             double q = (-ux * iy + uy * ix) * PerUnit.SB;
             equivalentInjections.add(new EquivalentInjection(bus, p, q));
         }
+    }
+
+    /**
+     * Get the zone decomposition used to calculate the Ward equivalent.
+     *
+     * @return the zone decomposition used to calculate the Ward equivalent
+     */
+    public ZoneDecomposition getZones() {
+        return zones;
     }
 
     /**
