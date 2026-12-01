@@ -822,10 +822,6 @@ public class AcSensitivityAnalysis extends AbstractSensitivityAnalysis<AcVariabl
             throw new PowsyblException("Switch contingency is not yet supported with sensitivity function of type BUS_VOLTAGE");
         }
 
-        // Multi-component support: the analysis is run on every component selected by the configured ComponentMode.
-        // A state (contingency and/or operator strategy) that has no impact on a component is reported once more at the end with NO_CALCULATION.
-        Set<StateIndex> statesWithNoImpact = new LinkedHashSet<>();
-
         Map<String, Action> actionsById = Actions.indexById(actions);
         Map<String, List<Indexed<OperatorStrategy>>> operatorStrategiesByContingencyId =
                 OperatorStrategies.indexByContingencyId(propagatedContingencies, operatorStrategies, actionsById, false);
@@ -934,7 +930,7 @@ public class AcSensitivityAnalysis extends AbstractSensitivityAnalysis<AcVariabl
                             LfOperatorStrategy lfOperatorStrategy = LfOperatorStrategy.create(operatorStrategy, lfActionById);
                             LfNetworkChange lfNetworkChange = new LfNetworkChange(lfNetwork, null, null, lfOperatorStrategy);
                             processNetworkChange(lfParameters, contingencylfParametersExt, acParameters, resultWriter, variablesTargetVoltageInfo, null, lfNetworkChange, networkReportNode,
-                                    lfNetwork, allFactorHolder, factorGroups, context, networkState, factorsStates, statesWithNoImpact);
+                                    lfNetwork, allFactorHolder, factorGroups, context, networkState, factorsStates);
                         }
                     }
                 }
@@ -948,13 +944,10 @@ public class AcSensitivityAnalysis extends AbstractSensitivityAnalysis<AcVariabl
                     }
                     computeLfContingency(acParameters, lfParameters, resultWriter, variablesTargetVoltageInfo, propagatedContingency,
                             lfNetwork, contingencylfParametersExt, networkReportNode, allFactorHolder, factorGroups, context, networkState,
-                            factorsStates, operatorStrategiesByContingencyId, lfActionById, statesWithNoImpact);
+                            factorsStates, operatorStrategiesByContingencyId, lfActionById);
                 });
             }
         }
-    }
-
-    private record StateIndex(int contingencyIndex, int operatorStrategyIndex) {
     }
 
     private void computeLfContingency(AcLoadFlowParameters acParameters, LoadFlowParameters lfParameters, SensitivityResultWriter resultWriter,
@@ -964,13 +957,13 @@ public class AcSensitivityAnalysis extends AbstractSensitivityAnalysis<AcVariabl
                                       SensitivityFactorGroupList<AcVariableType, AcEquationType> factorGroups, AcLoadFlowContext context,
                                       NetworkState networkState, DenseMatrix factorsStates,
                                       Map<String, List<Indexed<OperatorStrategy>>> operatorStrategiesByContingencyId,
-                                      Map<String, LfAction> lfActionById, Set<StateIndex> statesWithNoImpact) {
+                                      Map<String, LfAction> lfActionById) {
         LfContingency lfContingency = propagatedContingency.toLfContingency(lfNetwork).orElse(null);
         if (parameters.getOperatorStrategiesCalculationMode() != SensitivityOperatorStrategiesCalculationMode.ONLY_OPERATOR_STRATEGIES) {
             LOGGER.info("Simulate contingency '{}'", propagatedContingency.getContingency().getId());
             LfNetworkChange lfNetworkChange = new LfNetworkChange(lfNetwork, propagatedContingency, lfContingency, null);
             processNetworkChange(lfParameters, contingencylfParametersExt, acParameters, resultWriter, variablesTargetVoltageInfo, propagatedContingency, lfNetworkChange, networkReportNode,
-                    lfNetwork, allFactorHolder, factorGroups, context, networkState, factorsStates, statesWithNoImpact);
+                    lfNetwork, allFactorHolder, factorGroups, context, networkState, factorsStates);
         }
 
         if (parameters.getOperatorStrategiesCalculationMode() != SensitivityOperatorStrategiesCalculationMode.NONE) {
@@ -982,7 +975,7 @@ public class AcSensitivityAnalysis extends AbstractSensitivityAnalysis<AcVariabl
                 LfOperatorStrategy lfOperatorStrategy = LfOperatorStrategy.create(operatorStrategy, lfActionById);
                 LfNetworkChange lfNetworkChange = new LfNetworkChange(lfNetwork, propagatedContingency, lfContingency, lfOperatorStrategy);
                 processNetworkChange(lfParameters, contingencylfParametersExt, acParameters, resultWriter, variablesTargetVoltageInfo, propagatedContingency, lfNetworkChange, networkReportNode,
-                        lfNetwork, allFactorHolder, factorGroups, context, networkState, factorsStates, statesWithNoImpact);
+                        lfNetwork, allFactorHolder, factorGroups, context, networkState, factorsStates);
             }
         }
     }
@@ -991,8 +984,7 @@ public class AcSensitivityAnalysis extends AbstractSensitivityAnalysis<AcVariabl
                                       SensitivityResultWriter resultWriter, VariablesTargetVoltageInfo variablesTargetVoltageInfo,
                                       PropagatedContingency propagatedContingency, LfNetworkChange lfNetworkChange, ReportNode networkReportNode, LfNetwork lfNetwork,
                                       SensitivityFactorHolder<AcVariableType, AcEquationType> validFactorHolder, SensitivityFactorGroupList<AcVariableType, AcEquationType> factorGroups,
-                                      AcLoadFlowContext context, NetworkState networkState, DenseMatrix factorsStates,
-                                      Set<StateIndex> statesWithNoImpact) {
+                                      AcLoadFlowContext context, NetworkState networkState, DenseMatrix factorsStates) {
         if (lfNetworkChange.hasImpact()) {
             ReportNode postContSimReportNode = LfReports.createPostContingencySimulation(networkReportNode, lfNetworkChange.getContingencyId());
             lfNetwork.setReportNode(postContSimReportNode);
@@ -1051,8 +1043,6 @@ public class AcSensitivityAnalysis extends AbstractSensitivityAnalysis<AcVariabl
 
             calculateSensitivityValues(validFactorHolder.getFactorsForContingency(lfNetworkChange.getContingencyId()),
                     factorGroups, factorsStates, lfNetworkChange.getContingencyIndex(), lfNetworkChange.getOperatorStrategyIndex(), resultWriter);
-            // write contingency status
-            statesWithNoImpact.add(new StateIndex(lfNetworkChange.getContingencyIndex(), lfNetworkChange.getOperatorStrategyIndex()));
             resultWriter.writeStateStatus(lfNetworkChange.getContingencyIndex(), lfNetworkChange.getOperatorStrategyIndex(),
                     lfNetwork.getNumCC(), lfNetwork.getSynchronousNetworks().getFirst().getNumSC(), LoadFlowResult.ComponentResult.Status.NO_CALCULATION, "");
         }
