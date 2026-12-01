@@ -52,8 +52,8 @@ public final class WlsResult {
      * @param referenceBusIds the buses whose angles were held fixed, one per synchronous component
      * @param objectiveFunctionValue the weighted sum of squared residuals at the solution
      * @param degreesOfFreedom the readings in excess of the unknowns
-     * @param busResults the estimated state, one entry per bus
-     * @param branchResults the flows the state implies, one entry per branch connected at both ends
+     * @param busResults the estimated state and the injection it implies, one entry per bus
+     * @param branchResults the flows and currents the state implies, one entry per branch connected at both ends
      * @param measurementResults one entry per reading, in the order the readings were given
      */
     public WlsResult(Status status, String statusText, int iterationCount, List<String> referenceBusIds,
@@ -109,12 +109,12 @@ public final class WlsResult {
         return degreesOfFreedom;
     }
 
-    /** The estimated state, one entry per bus. */
+    /** The estimated state and the injection it implies, one entry per bus. */
     public List<BusResult> getBusResults() {
         return busResults;
     }
 
-    /** The flows the estimated state implies, one entry per branch connected at both ends. */
+    /** The flows and currents the estimated state implies, one entry per branch connected at both ends. */
     public List<BranchResult> getBranchResults() {
         return branchResults;
     }
@@ -128,7 +128,12 @@ public final class WlsResult {
     }
 
     /**
-     * The estimated state at one bus, in the units IIDM uses.
+     * The estimated state at one bus and the injection it implies, in the units IIDM uses.
+     *
+     * <p>The injection is what the generators, loads and other devices at the bus put into the
+     * network together, positive for generation. It is the sum of the flows leaving the bus into
+     * its branches and shunt compensators, so it is {@code NaN} where one of those depends on a
+     * bus no reading reaches.</p>
      *
      * <p>A standard deviation is {@code NaN} where the quantity is not an unknown: the angle of a
      * reference bus is held fixed, and a bus no reading reaches has no state to estimate.</p>
@@ -137,10 +142,12 @@ public final class WlsResult {
      * @param voltageLevelId the identifier of the voltage level holding the bus
      * @param v the voltage magnitude, in kV
      * @param angle the voltage angle, in degrees
+     * @param p the active power injected at the bus, in MW
+     * @param q the reactive power injected at the bus, in MVar
      * @param vStandardDeviation the standard deviation of the voltage magnitude, in kV
      * @param angleStandardDeviation the standard deviation of the voltage angle, in degrees
      */
-    public record BusResult(String busId, String voltageLevelId, double v, double angle,
+    public record BusResult(String busId, String voltageLevelId, double v, double angle, double p, double q,
                             double vStandardDeviation, double angleStandardDeviation) {
 
         public BusResult {
@@ -150,16 +157,18 @@ public final class WlsResult {
     }
 
     /**
-     * The flows at the two ends of one branch, each positive when flowing from the bus into the
-     * branch at that side. Derived from the estimated state rather than estimated.
+     * The flows and currents at the two ends of one branch, a power positive when flowing from the
+     * bus into the branch at that side. Derived from the estimated state rather than estimated.
      *
      * @param branchId the identifier of the branch
      * @param p1 the active power at side 1, in MW
      * @param q1 the reactive power at side 1, in MVar
+     * @param i1 the current magnitude at side 1, in A
      * @param p2 the active power at side 2, in MW
      * @param q2 the reactive power at side 2, in MVar
+     * @param i2 the current magnitude at side 2, in A
      */
-    public record BranchResult(String branchId, double p1, double q1, double p2, double q2) {
+    public record BranchResult(String branchId, double p1, double q1, double i1, double p2, double q2, double i2) {
 
         public BranchResult {
             Objects.requireNonNull(branchId);

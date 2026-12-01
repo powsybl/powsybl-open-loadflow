@@ -118,7 +118,13 @@ than lumped together, because they call for different things from whoever reads 
 
 ## What the estimate comes with
 
-Beyond the state itself, each run reports what the measurement configuration allows:
+The state comes with what follows from it: the active and reactive power and the current
+magnitude at both ends of every branch, and at every bus the active and reactive power its
+devices inject together, positive for generation. Shunt compensators belong to the network
+model, so what they draw is not part of that injection. A quantity that depends on a bus no
+reading reaches is `NaN`.
+
+Beyond those, each run reports what the measurement configuration allows:
 
 - the standard deviation of every estimated bus voltage and angle, which is the diagonal of
   the inverse of the gain matrix. It follows from where the meters are and how precise each

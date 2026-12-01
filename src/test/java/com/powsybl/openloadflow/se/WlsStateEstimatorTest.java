@@ -7,12 +7,18 @@
  */
 package com.powsybl.openloadflow.se;
 
+import com.google.common.collect.Iterables;
 import com.powsybl.commons.PowsyblException;
 import com.powsybl.ieeecdf.converter.IeeeCdfNetworkFactory;
+import com.powsybl.iidm.network.Branch;
+import com.powsybl.iidm.network.Bus;
+import com.powsybl.iidm.network.Generator;
 import com.powsybl.iidm.network.Line;
+import com.powsybl.iidm.network.Load;
 import com.powsybl.iidm.network.Network;
 import com.powsybl.iidm.network.ShuntCompensator;
 import com.powsybl.iidm.network.ShuntCompensatorNonLinearModel;
+import com.powsybl.iidm.network.Terminal;
 import com.powsybl.iidm.network.TopologyKind;
 import com.powsybl.iidm.network.TwoSides;
 import com.powsybl.iidm.network.VoltageLevel;
@@ -75,6 +81,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class WlsStateEstimatorTest {
 
+    private Network network;
+
     private LfNetwork lfNetwork;
 
     private double[] trueV;
@@ -91,6 +99,7 @@ class WlsStateEstimatorTest {
         LoadFlow.Runner runner = new LoadFlow.Runner(new OpenLoadFlowProvider(new DenseMatrixFactory()));
         LoadFlowResult result = runner.run(network, new LoadFlowParameters());
         assertTrue(result.isFullyConverged(), "the reference load flow must converge");
+        this.network = network;
 
         lfNetwork = Networks.load(network, new FirstSlackBusSelector()).get(0);
         int busCount = lfNetwork.getBuses().size();
@@ -144,6 +153,63 @@ class WlsStateEstimatorTest {
             assertTrue(branchResult.p1() + branchResult.p2() >= -1e-9,
                     "active losses cannot be negative on branch " + branchResult.branchId());
         }
+    }
+
+    @Test
+    void derivesTheBranchCurrentsTheEstimatedStateImplies() {
+        WlsResult result = estimateFromFlat(withNoiseFreeValues(describeRedundantMeterSet()));
+
+        for (WlsResult.BranchResult branchResult : result.getBranchResults()) {
+            Branch<?> branch = network.getBranch(branchResult.branchId());
+            assertEquals(branch.getTerminal1().getI(), branchResult.i1(), 1e-3, "current at side 1 of " + branch.getId());
+            assertEquals(branch.getTerminal2().getI(), branchResult.i2(), 1e-3, "current at side 2 of " + branch.getId());
+            assertTrue(branchResult.i1() > 1, "amperes, so a loaded branch reads well above the per unit scale");
+        }
+    }
+
+    @Test
+    void derivesTheBusInjectionsTheEstimatedStateImplies() {
+        WlsResult result = estimateFromFlat(withNoiseFreeValues(describeRedundantMeterSet()));
+
+        double total = 0;
+        for (Bus bus : network.getBusView().getBuses()) {
+            WlsResult.BusResult busResult = busResult(result, bus.getId());
+            // a terminal counts what flows into its device, an injection what the devices put out
+            double p = 0;
+            double q = 0;
+            for (Terminal terminal : Iterables.concat(Iterables.transform(bus.getGenerators(), Generator::getTerminal),
+                    Iterables.transform(bus.getLoads(), Load::getTerminal))) {
+                p -= terminal.getP();
+                q -= terminal.getQ();
+            }
+            // the load flow stops within its own mismatch tolerance of the balance at each bus
+            assertEquals(p, busResult.p(), 1e-2, "active injection at " + bus.getId());
+            assertEquals(q, busResult.q(), 1e-2, "reactive injection at " + bus.getId());
+            total += busResult.p();
+        }
+        double losses = result.getBranchResults().stream().mapToDouble(b -> b.p1() + b.p2()).sum();
+        assertEquals(losses, total, 1e-6, "what the buses inject in total is what the branches lose");
+    }
+
+    @Test
+    void leavesAnInjectionUnknownNextToABusNoReadingReaches() {
+        // only the flows of one branch are read, so its two buses are all the readings determine
+        LfBranch branch = branchAtTheReferenceBus();
+        List<LfMeasurement> described = new ArrayList<>();
+        described.add(LfMeasurement.of(AcEquationType.BUS_TARGET_V, branch.getBus1(), 0, 0.004));
+        for (TwoSides side : TwoSides.values()) {
+            described.add(LfMeasurement.of(AcEquationType.branchTargetP(side), branch, 0, 0.01));
+            described.add(LfMeasurement.of(AcEquationType.branchTargetQ(side), branch, 0, 0.01));
+        }
+
+        WlsResult result = estimateFromFlat(withNoiseFreeValues(described));
+
+        assertEquals(Status.ESTIMATED, result.getStatus(), result.getStatusText());
+        assertTrue(Double.isNaN(busResult(result, branch.getBus1().getId()).p()),
+                "the other branches at the bus lead to buses with no estimate");
+        WlsResult.BranchResult read = result.getBranchResults().stream()
+                .filter(b -> b.branchId().equals(branch.getId())).findFirst().orElseThrow();
+        assertTrue(Double.isFinite(read.i1()) && Double.isFinite(read.i2()));
     }
 
     @Test

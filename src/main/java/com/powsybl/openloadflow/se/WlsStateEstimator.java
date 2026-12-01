@@ -284,6 +284,8 @@ public class WlsStateEstimator {
             busResults.add(new WlsResult.BusResult(bus.getId(), bus.getVoltageLevelId(),
                     value(x, v) * bus.getNominalV(),
                     Math.toDegrees(value(x, phi)),
+                    estimated(bus, AcEquationType.BUS_TARGET_P),
+                    estimated(bus, AcEquationType.BUS_TARGET_Q),
                     standardDeviation(variance, v) * bus.getNominalV(),
                     Math.toDegrees(standardDeviation(variance, phi))));
         }
@@ -292,8 +294,10 @@ public class WlsStateEstimator {
         for (LfBranch branch : network.getBranches()) {
             if (branch.getBus1() != null && branch.getBus2() != null) {
                 branchResults.add(new WlsResult.BranchResult(branch.getId(),
-                        flow(branch, AcEquationType.BRANCH_TARGET_P1), flow(branch, AcEquationType.BRANCH_TARGET_Q1),
-                        flow(branch, AcEquationType.BRANCH_TARGET_P2), flow(branch, AcEquationType.BRANCH_TARGET_Q2)));
+                        estimated(branch, AcEquationType.BRANCH_TARGET_P1), estimated(branch, AcEquationType.BRANCH_TARGET_Q1),
+                        estimated(branch, AcEquationType.BRANCH_TARGET_I1),
+                        estimated(branch, AcEquationType.BRANCH_TARGET_P2), estimated(branch, AcEquationType.BRANCH_TARGET_Q2),
+                        estimated(branch, AcEquationType.BRANCH_TARGET_I2)));
             }
         }
 
@@ -325,17 +329,20 @@ public class WlsStateEstimator {
                 .toList();
     }
 
-    /** One branch flow at the estimated state, in MW or MVar. */
-    private double flow(LfBranch branch, AcEquationType type) {
-        SingleEquationTerm<AcVariableType, AcEquationType> term = MeasurementEquations.branchTerm(
-                branch, type, equationSystem.getVariableSet());
-        for (Variable<AcVariableType> variable : term.getVariables()) {
-            if (variable.getRow() < 0) {
-                return Double.NaN; // a state the measurements left undetermined
+    /** What a meter of this type on this element would read at the estimated state, in the unit IIDM uses. */
+    private double estimated(LfElement element, AcEquationType type) {
+        double sum = 0;
+        for (SingleEquationTerm<AcVariableType, AcEquationType> term : MeasurementEquations.terms(
+                type, element, equationSystem.getVariableSet())) {
+            for (Variable<AcVariableType> variable : term.getVariables()) {
+                if (variable.getRow() < 0) {
+                    return Double.NaN; // a state the measurements left undetermined
+                }
             }
+            term.setStateVector(equationSystem.getStateVector());
+            sum += term.eval();
         }
-        term.setStateVector(equationSystem.getStateVector());
-        return term.eval() * PerUnit.SB;
+        return sum * unitFactor(type, element);
     }
 
     /**
@@ -355,7 +362,7 @@ public class WlsStateEstimator {
             boolean testable = redundancy >= MINIMUM_TESTABLE_REDUNDANCY;
             // without a factorized gain matrix the redundancy is unknown, which is not critical
             boolean unknown = Double.isNaN(redundancy);
-            double unit = unitFactor(measurement);
+            double unit = unitFactor(measurement.type(), measurement.element());
             double residualPu = measurement.valuePu() - estimated[i];
             results.add(new WlsResult.MeasurementResult(
                     measurement.element().getId(), measurement.type(), measurement.sourceMeasurementIds(),
@@ -370,11 +377,11 @@ public class WlsStateEstimator {
     }
 
     /** What a per unit value of this quantity is multiplied by to reach the unit IIDM uses. */
-    private static double unitFactor(LfMeasurement measurement) {
-        return switch (measurement.type()) {
-            case BUS_TARGET_V -> ((LfBus) measurement.element()).getNominalV();
-            case BRANCH_TARGET_I1 -> PerUnit.ib(((LfBranch) measurement.element()).getBus1().getNominalV());
-            case BRANCH_TARGET_I2 -> PerUnit.ib(((LfBranch) measurement.element()).getBus2().getNominalV());
+    private static double unitFactor(AcEquationType type, LfElement element) {
+        return switch (type) {
+            case BUS_TARGET_V -> ((LfBus) element).getNominalV();
+            case BRANCH_TARGET_I1 -> PerUnit.ib(((LfBranch) element).getBus1().getNominalV());
+            case BRANCH_TARGET_I2 -> PerUnit.ib(((LfBranch) element).getBus2().getNominalV());
             default -> PerUnit.SB;
         };
     }
