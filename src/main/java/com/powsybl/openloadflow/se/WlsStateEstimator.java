@@ -37,6 +37,7 @@ import com.powsybl.openloadflow.se.solver.WlsSolverFactory;
 import com.powsybl.openloadflow.se.solver.WlsSolverResult;
 import com.powsybl.openloadflow.se.solver.WlsSolverStatus;
 import com.powsybl.openloadflow.util.PerUnit;
+import com.powsybl.stateestimation.StateEstimationResult.ComponentResult.Status;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -168,12 +169,12 @@ public class WlsStateEstimator {
             init(new UniformValueVoltageInitializer());
         }
         if (problem.getUnknownCount() == 0) {
-            return buildResult(WlsResult.Status.UNOBSERVABLE,
+            return buildResult(Status.UNOBSERVABLE,
                     "No reading depends on the state of the network, so there is nothing to estimate", 0, null, null);
         }
         Optional<LfBus> unpinned = problem.findBusWithUnpinnedAngle();
         if (unpinned.isPresent()) {
-            return buildResult(WlsResult.Status.UNOBSERVABLE, "No reading ties the voltage angle at bus "
+            return buildResult(Status.UNOBSERVABLE, "No reading ties the voltage angle at bus "
                     + unpinned.get().getId() + " to an angle reference bus, so it is determined only up to an"
                     + " arbitrary shift", 0, null, null);
         }
@@ -188,19 +189,19 @@ public class WlsStateEstimator {
         }
     }
 
-    private static WlsResult.Status statusOf(WlsSolverStatus status) {
+    private static Status statusOf(WlsSolverStatus status) {
         return switch (status) {
-            case CONVERGED -> WlsResult.Status.ESTIMATED;
-            case MAX_ITERATION_REACHED -> WlsResult.Status.DID_NOT_CONVERGE;
-            case SINGULAR_GAIN_MATRIX -> WlsResult.Status.UNOBSERVABLE;
-            case SOLVER_FAILED -> WlsResult.Status.FAILED;
+            case CONVERGED -> Status.ESTIMATED;
+            case MAX_ITERATION_REACHED -> Status.DID_NOT_CONVERGE;
+            case SINGULAR_GAIN_MATRIX -> Status.UNOBSERVABLE;
+            case SOLVER_FAILED -> Status.FAILED;
         };
     }
 
     /** Accuracies are {@code NaN} and residuals untestable when the gain matrix cannot be factorized. */
     private WlsResult buildResultWithAccuracy(WlsSolver solver, WlsSolverResult solved,
                                               WlsProblem.ScaledJacobian linearization) {
-        WlsResult.Status status = statusOf(solved.status());
+        Status status = statusOf(solved.status());
         if (!linearization.finite()) {
             return buildResult(status, solved.statusText(), solved.iterations(), null, null);
         }
@@ -271,7 +272,7 @@ public class WlsStateEstimator {
      * The state is in per unit and radians indexed by the equation system; the result is in the
      * units and identifiers IIDM uses.
      */
-    private WlsResult buildResult(WlsResult.Status status, String statusText, int iteration,
+    private WlsResult buildResult(Status status, String statusText, int iteration,
                                   GainFactorization factorization, Matrix scaledJacobian) {
         double[] x = equationSystem.getStateVector().get();
         double[] variance = estimateVariances(factorization);

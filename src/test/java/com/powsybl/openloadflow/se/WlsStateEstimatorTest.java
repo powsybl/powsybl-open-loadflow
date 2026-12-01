@@ -49,6 +49,7 @@ import com.powsybl.openloadflow.se.solver.WlsSolverResult;
 import com.powsybl.openloadflow.se.solver.WlsSolverStatus;
 import com.powsybl.openloadflow.test.networks.ShuntNetworkFactory;
 import com.powsybl.openloadflow.util.PerUnit;
+import com.powsybl.stateestimation.StateEstimationResult.ComponentResult.Status;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -153,7 +154,7 @@ class WlsStateEstimatorTest {
         estimator.init(new UniformValueVoltageInitializer());
         WlsResult result = estimator.estimate();
 
-        assertEquals(WlsResult.Status.ESTIMATED, result.getStatus());
+        assertEquals(Status.ESTIMATED, result.getStatus());
         assertEquals(lfNetwork.getBuses().stream().filter(LfBus::isReference).count(),
                 result.getReferenceBusIds().size(),
                 "every pinned angle must be reported, one per synchronous component");
@@ -376,7 +377,7 @@ class WlsStateEstimatorTest {
 
         WlsResult result = estimateFromFlat(measurements);
 
-        assertEquals(WlsResult.Status.ESTIMATED, result.getStatus());
+        assertEquals(Status.ESTIMATED, result.getStatus());
         assertEquals(0, result.getDegreesOfFreedom(), "a minimal meter set has no reading to spare");
         for (WlsResult.MeasurementResult reported : result.getMeasurementResults()) {
             assertTrue(reported.isCritical(),
@@ -531,7 +532,7 @@ class WlsStateEstimatorTest {
         estimator.init(new PreviousValueVoltageInitializer());
         WlsResult result = estimator.estimate();
 
-        assertEquals(WlsResult.Status.ESTIMATED, result.getStatus());
+        assertEquals(Status.ESTIMATED, result.getStatus());
         List<WlsResult.MeasurementResult> currents = result.getMeasurementResults().stream()
                 .filter(m -> m.type() == AcEquationType.BRANCH_TARGET_I1 || m.type() == AcEquationType.BRANCH_TARGET_I2)
                 .toList();
@@ -549,7 +550,7 @@ class WlsStateEstimatorTest {
 
         WlsResult result = estimateFromFlat(measurements);
 
-        assertEquals(WlsResult.Status.ESTIMATED, result.getStatus(), result.getStatusText());
+        assertEquals(Status.ESTIMATED, result.getStatus(), result.getStatusText());
         for (LfBus bus : lfNetwork.getBuses()) {
             assertEquals(trueV[bus.getNum()] * bus.getNominalV(), busResult(result, bus.getId()).v(), 1e-6);
         }
@@ -563,7 +564,7 @@ class WlsStateEstimatorTest {
         WlsResult result = estimator.estimate(new WlsParameters(WlsParameters.DEFAULT_MAX_ITERATIONS,
                 WlsParameters.DEFAULT_TOLERANCE, WlsParameters.DEFAULT_MAX_STEP, false));
 
-        assertEquals(WlsResult.Status.FAILED, result.getStatus(),
+        assertEquals(Status.FAILED, result.getStatus(),
                 "which is why the first iteration leaves current readings out unless told otherwise");
         assertTrue(result.getStatusText().contains("derivative"), result.getStatusText());
     }
@@ -632,7 +633,7 @@ class WlsStateEstimatorTest {
 
         WlsResult result = estimator.estimate();
 
-        assertEquals(WlsResult.Status.ESTIMATED, result.getStatus());
+        assertEquals(Status.ESTIMATED, result.getStatus());
         assertEquals(0, result.getIterationCount());
         LfBus bus = lfNetwork.getBuses().get(1);
         assertEquals(bus.getNominalV(), busResult(result, bus.getId()).v(), 1e-9, "still at the flat start");
@@ -649,7 +650,7 @@ class WlsStateEstimatorTest {
 
         WlsResult result = estimateFromFlat(measurements);
 
-        assertEquals(WlsResult.Status.UNOBSERVABLE, result.getStatus(),
+        assertEquals(Status.UNOBSERVABLE, result.getStatus(),
                 "a rank deficient gain matrix is what an underdetermined measurement set looks like");
         assertTrue(result.getStatusText().contains("does not determine the state"), result.getStatusText());
         assertEquals(0, result.getIterationCount(), "no state update was applied before the run stopped");
@@ -685,7 +686,7 @@ class WlsStateEstimatorTest {
 
         WlsResult result = estimateFromFlat(measurements);
 
-        assertEquals(WlsResult.Status.UNOBSERVABLE, result.getStatus());
+        assertEquals(Status.UNOBSERVABLE, result.getStatus());
         assertTrue(result.getStatusText().contains("angle reference"), result.getStatusText());
     }
 
@@ -693,7 +694,7 @@ class WlsStateEstimatorTest {
     void callsAnEmptyMeasurementSetUnobservable() {
         WlsResult result = estimateFromFlat(List.of());
 
-        assertEquals(WlsResult.Status.UNOBSERVABLE, result.getStatus());
+        assertEquals(Status.UNOBSERVABLE, result.getStatus());
         assertTrue(Double.isNaN(result.getBusResults().get(0).v()), "no reading, no estimate");
     }
 
@@ -704,7 +705,7 @@ class WlsStateEstimatorTest {
 
         WlsResult result = estimator.estimate();
 
-        assertEquals(WlsResult.Status.ESTIMATED, result.getStatus(), result.getStatusText());
+        assertEquals(Status.ESTIMATED, result.getStatus(), result.getStatusText());
     }
 
     @Test
@@ -717,7 +718,7 @@ class WlsStateEstimatorTest {
                 new DenseMatrixFactory(), 1));
         WlsResult result = estimator.estimate();
 
-        assertEquals(WlsResult.Status.ESTIMATED, result.getStatus(), result.getStatusText());
+        assertEquals(Status.ESTIMATED, result.getStatus(), result.getStatusText());
         for (LfBus bus : lfNetwork.getBuses()) {
             assertEquals(trueV[bus.getNum()] * bus.getNominalV(), busResult(result, bus.getId()).v(), 1e-6);
         }
@@ -770,7 +771,7 @@ class WlsStateEstimatorTest {
 
         WlsResult result = estimateFromFlat(withNoiseFreeValues(described));
 
-        assertEquals(WlsResult.Status.ESTIMATED, result.getStatus(), result.getStatusText());
+        assertEquals(Status.ESTIMATED, result.getStatus(), result.getStatusText());
         WlsResult.MeasurementResult current = result.getMeasurementResults().get(described.size() - 1);
         assertEquals(line.getTerminal1().getI(), current.estimatedValue(), 1e-3);
         assertTrue(current.estimatedValue() > 1, "the charging of an open line is a current a meter reads");
@@ -784,7 +785,7 @@ class WlsStateEstimatorTest {
 
         WlsResult result = estimateFromFlat(withNoiseFreeValues(described));
 
-        assertEquals(WlsResult.Status.ESTIMATED, result.getStatus(), result.getStatusText());
+        assertEquals(Status.ESTIMATED, result.getStatus(), result.getStatusText());
         for (LfBus bus : lfNetwork.getBuses()) {
             assertEquals(trueV[bus.getNum()] * bus.getNominalV(), busResult(result, bus.getId()).v(), 1e-6);
         }
@@ -801,7 +802,7 @@ class WlsStateEstimatorTest {
 
         WlsResult result = estimateFromFlat(measurements);
 
-        assertEquals(WlsResult.Status.ESTIMATED, result.getStatus(), result.getStatusText());
+        assertEquals(Status.ESTIMATED, result.getStatus(), result.getStatusText());
         for (LfBus bus : lfNetwork.getBuses()) {
             assertEquals(trueV[bus.getNum()] * bus.getNominalV(), busResult(result, bus.getId()).v(), 1e-6,
                     "no state explains the reading any better, so it must not move one");
@@ -844,7 +845,7 @@ class WlsStateEstimatorTest {
         WlsResult result = estimator.estimate(new WlsParameters(WlsParameters.DEFAULT_MAX_ITERATIONS,
                 WlsParameters.DEFAULT_TOLERANCE, Double.POSITIVE_INFINITY, true));
 
-        assertEquals(WlsResult.Status.FAILED, result.getStatus(),
+        assertEquals(Status.FAILED, result.getStatus(),
                 "a run walking away from the answer is a different outcome from one closing in slowly");
         assertTrue(result.getIterationCount() < WlsParameters.DEFAULT_MAX_ITERATIONS,
                 "divergence must be caught rather than left to exhaust the iteration cap, was "
@@ -860,7 +861,7 @@ class WlsStateEstimatorTest {
 
         WlsResult result = estimator.estimate(new WlsParameters(1, 1e-6));
 
-        assertEquals(WlsResult.Status.DID_NOT_CONVERGE, result.getStatus());
+        assertEquals(Status.DID_NOT_CONVERGE, result.getStatus());
         assertEquals(1, result.getIterationCount());
         assertTrue(result.getStatusText().isEmpty(), "running out of iterations needs no explaining");
         assertTrue(busResult(result, "VL2_0").vStandardDeviation() > 0,
@@ -880,7 +881,7 @@ class WlsStateEstimatorTest {
         estimator.init(new UniformValueVoltageInitializer());
         WlsResult result = estimator.estimate();
 
-        assertEquals(WlsResult.Status.UNOBSERVABLE, result.getStatus());
+        assertEquals(Status.UNOBSERVABLE, result.getStatus());
         assertTrue(Double.isNaN(busResult(result, branch.getBus1().getId()).vStandardDeviation()));
     }
 
@@ -891,7 +892,7 @@ class WlsStateEstimatorTest {
 
         WlsResult result = estimateFromFlat(measurements);
 
-        assertEquals(WlsResult.Status.FAILED, result.getStatus(),
+        assertEquals(Status.FAILED, result.getStatus(),
                 "an overflow must stop the run rather than carry a NaN state to the iteration cap");
         assertTrue(result.getStatusText().contains("not a finite number"), result.getStatusText());
         assertTrue(result.getIterationCount() < WlsParameters.DEFAULT_MAX_ITERATIONS);
@@ -918,7 +919,7 @@ class WlsStateEstimatorTest {
 
             WlsResult result = estimator.estimate(new WlsParameters(60, 1e-15));
 
-            assertNotEquals(WlsResult.Status.FAILED, result.getStatus(),
+            assertNotEquals(Status.FAILED, result.getStatus(),
                     "seed " + seed + ": " + result.getStatusText());
         }
     }
@@ -943,7 +944,7 @@ class WlsStateEstimatorTest {
         estimator.init(new UniformValueVoltageInitializer());
         WlsResult result = estimator.estimate();
 
-        assertEquals(WlsResult.Status.ESTIMATED, result.getStatus(), result.getStatusText());
+        assertEquals(Status.ESTIMATED, result.getStatus(), result.getStatusText());
         assertEquals(102, result.getBusResults().get(0).v(), 1e-9);
         WlsResult.MeasurementResult injection = result.getMeasurementResults().get(0);
         assertEquals(1, injection.redundancy(), 1e-12,

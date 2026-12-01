@@ -34,6 +34,10 @@ import com.powsybl.openloadflow.network.LfNetworkParameters;
 import com.powsybl.openloadflow.network.impl.Networks;
 import com.powsybl.openloadflow.test.networks.AcDcNetworkFactory;
 import com.powsybl.openloadflow.util.PerUnit;
+import com.powsybl.stateestimation.StateEstimationParameters.BusInjectionPolicy;
+import com.powsybl.stateestimation.StateEstimationParameters.DuplicateMeasurementPolicy;
+import com.powsybl.stateestimation.StateEstimationParameters.ZeroInjectionMode;
+import com.powsybl.stateestimation.StateEstimationResult.ComponentResult.Status;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -93,7 +97,7 @@ class MeasurementAggregatorTest {
     @Test
     void readsNothingFromANetworkWithNoMeters() {
         assertTrue(aggregate(new MeasurementAggregation()
-                .setZeroInjectionMode(MeasurementAggregation.ZeroInjectionMode.IGNORED)).isEmpty());
+                .setZeroInjectionMode(ZeroInjectionMode.IGNORED)).isEmpty());
     }
 
     @Test
@@ -102,8 +106,7 @@ class MeasurementAggregatorTest {
         double nominalV = load.getTerminal().getVoltageLevel().getNominalV();
         meter(load, "v", Measurement.Type.VOLTAGE, null, 1.03 * nominalV, 0.01 * nominalV);
 
-        var reading = of(aggregate(new MeasurementAggregation().setBusInjectionPolicy(
-                MeasurementAggregation.BusInjectionPolicy.SUM_METERED)), AcEquationType.BUS_TARGET_V).orElseThrow();
+        var reading = of(aggregate(new MeasurementAggregation().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)), AcEquationType.BUS_TARGET_V).orElseThrow();
 
         assertEquals(1.03, reading.valuePu(), 1e-12);
         assertEquals(0.01, reading.sigmaPu(), 1e-12);
@@ -115,8 +118,7 @@ class MeasurementAggregatorTest {
         var load = network.getLoad("B2-L");
         meter(load, "p", Measurement.Type.ACTIVE_POWER, null, 21.7, 0.5);
 
-        var reading = of(aggregate(new MeasurementAggregation().setBusInjectionPolicy(
-                MeasurementAggregation.BusInjectionPolicy.SUM_METERED)), AcEquationType.BUS_TARGET_P).orElseThrow();
+        var reading = of(aggregate(new MeasurementAggregation().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)), AcEquationType.BUS_TARGET_P).orElseThrow();
 
         assertEquals(-21.7 / PerUnit.SB, reading.valuePu(), 1e-12,
                 "consumption at a terminal is a negative injection into the network");
@@ -144,11 +146,11 @@ class MeasurementAggregatorTest {
         meter(network.getLoad("B2-L"), "p1", Measurement.Type.ACTIVE_POWER, null, 21.7, 0.3);
 
         assertTrue(of(aggregate(new MeasurementAggregation()
-                .setZeroInjectionMode(MeasurementAggregation.ZeroInjectionMode.IGNORED)), AcEquationType.BUS_TARGET_P).isEmpty());
+                .setZeroInjectionMode(ZeroInjectionMode.IGNORED)), AcEquationType.BUS_TARGET_P).isEmpty());
 
         assertTrue(of(aggregate(new MeasurementAggregation()
-                        .setBusInjectionPolicy(MeasurementAggregation.BusInjectionPolicy.SUM_METERED)
-                        .setZeroInjectionMode(MeasurementAggregation.ZeroInjectionMode.IGNORED)), AcEquationType.BUS_TARGET_P).isPresent(),
+                        .setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)
+                        .setZeroInjectionMode(ZeroInjectionMode.IGNORED)), AcEquationType.BUS_TARGET_P).isPresent(),
                 "summing the metered devices is the other policy, and it does form one");
     }
 
@@ -158,8 +160,8 @@ class MeasurementAggregatorTest {
         meter(network.getShuntCompensator("B9-SH"), "q", Measurement.Type.REACTIVE_POWER, null, -19.0, 0.5);
 
         assertTrue(of(aggregate(new MeasurementAggregation()
-                        .setBusInjectionPolicy(MeasurementAggregation.BusInjectionPolicy.SUM_METERED)
-                        .setZeroInjectionMode(MeasurementAggregation.ZeroInjectionMode.IGNORED)), AcEquationType.BUS_TARGET_Q).isEmpty(),
+                        .setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)
+                        .setZeroInjectionMode(ZeroInjectionMode.IGNORED)), AcEquationType.BUS_TARGET_Q).isEmpty(),
                 "a shunt sits in the network admittance, so its reading would count it twice");
     }
 
@@ -235,7 +237,7 @@ class MeasurementAggregatorTest {
         List<LfMeasurement> readings = new MeasurementAggregator(converterLfNetwork, new MeasurementAggregation()).aggregate(converterNetwork);
         WlsResult result = new WlsStateEstimator(converterLfNetwork, readings).estimate();
 
-        assertEquals(WlsResult.Status.ESTIMATED, result.getStatus(), result.getStatusText());
+        assertEquals(Status.ESTIMATED, result.getStatus(), result.getStatusText());
         for (WlsResult.BusResult bus : result.getBusResults()) {
             assertEquals(converterNetwork.getBusView().getBus(bus.busId()).getV(), bus.v(), 0.4, "voltage at " + bus.busId());
         }
@@ -279,7 +281,7 @@ class MeasurementAggregatorTest {
 
         WlsResult result = estimate(svcNetwork);
 
-        assertEquals(WlsResult.Status.ESTIMATED, result.getStatus(), result.getStatusText());
+        assertEquals(Status.ESTIMATED, result.getStatus(), result.getStatusText());
         for (WlsResult.BusResult bus : result.getBusResults()) {
             assertEquals(svcNetwork.getBusView().getBus(bus.busId()).getV(), bus.v(), 0.4, "voltage at " + bus.busId());
         }
@@ -292,7 +294,7 @@ class MeasurementAggregatorTest {
 
         WlsResult result = estimate(boundaryNetwork);
 
-        assertEquals(WlsResult.Status.ESTIMATED, result.getStatus(), result.getStatusText());
+        assertEquals(Status.ESTIMATED, result.getStatus(), result.getStatusText());
         Terminal terminal = boundaryNetwork.getBoundaryLine("BL").getTerminal();
         WlsResult.BranchResult flow = result.getBranchResults().get(0);
         assertEquals("BL", flow.branchId());
@@ -313,7 +315,7 @@ class MeasurementAggregatorTest {
         List<LfMeasurement> readings = new MeasurementAggregator(withMinimumImpedance, new MeasurementAggregation()).aggregate(coupled);
         WlsResult result = new WlsStateEstimator(withMinimumImpedance, readings).estimate();
 
-        assertEquals(WlsResult.Status.ESTIMATED, result.getStatus(), result.getStatusText());
+        assertEquals(Status.ESTIMATED, result.getStatus(), result.getStatusText());
         for (WlsResult.BusResult bus : result.getBusResults()) {
             assertEquals(coupled.getBusView().getBus(bus.busId()).getV(), bus.v(), 1e-3, "voltage at " + bus.busId());
         }
@@ -396,8 +398,8 @@ class MeasurementAggregatorTest {
         meter(load, "angle", Measurement.Type.ANGLE, null, -5.0, 0.1);
 
         assertTrue(aggregate(new MeasurementAggregation()
-                .setBusInjectionPolicy(MeasurementAggregation.BusInjectionPolicy.SUM_METERED)
-                .setZeroInjectionMode(MeasurementAggregation.ZeroInjectionMode.IGNORED)).isEmpty());
+                .setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)
+                .setZeroInjectionMode(ZeroInjectionMode.IGNORED)).isEmpty());
     }
 
     @Test
@@ -422,7 +424,7 @@ class MeasurementAggregatorTest {
 
         LfNetwork twtLfNetwork = Networks.load(twtNetwork, new LfNetworkParameters()).get(0);
         List<LfMeasurement> readings = new MeasurementAggregator(twtLfNetwork, new MeasurementAggregation()
-                .setBusInjectionPolicy(MeasurementAggregation.BusInjectionPolicy.SUM_METERED))
+                .setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED))
                 .aggregate(twtNetwork);
 
         LfMeasurement reading = of(readings, AcEquationType.BRANCH_TARGET_P1).orElseThrow();
@@ -464,7 +466,7 @@ class MeasurementAggregatorTest {
         meter(network.getLoad("B2-L"), "p", Measurement.Type.ACTIVE_POWER, null, 21.7, 0.5);
 
         List<LfMeasurement> readings = aggregate(new MeasurementAggregation()
-                .setBusInjectionPolicy(MeasurementAggregation.BusInjectionPolicy.SUM_METERED));
+                .setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED));
 
         assertTrue(readings.stream()
                 .filter(m -> m.type() == AcEquationType.BUS_TARGET_P)
@@ -486,8 +488,7 @@ class MeasurementAggregatorTest {
         meter(load, "v1", Measurement.Type.VOLTAGE, null, 1.02 * nominalV, 0.01 * nominalV);
         meter(load, "v2", Measurement.Type.VOLTAGE, null, 1.04 * nominalV, 0.02 * nominalV);
 
-        List<LfMeasurement> readings = aggregate(new MeasurementAggregation().setBusInjectionPolicy(
-                MeasurementAggregation.BusInjectionPolicy.SUM_METERED));
+        List<LfMeasurement> readings = aggregate(new MeasurementAggregation().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED));
 
         assertEquals(1, readings.stream().filter(m -> m.type() == AcEquationType.BUS_TARGET_V).count());
         var merged = of(readings, AcEquationType.BUS_TARGET_V).orElseThrow();
@@ -506,8 +507,7 @@ class MeasurementAggregatorTest {
         meter(load, "v", Measurement.Type.VOLTAGE, null, 1.02 * nominalV, 0.01 * nominalV);
         meter(generator, "v", Measurement.Type.VOLTAGE, null, 1.04 * nominalV, 0.02 * nominalV);
 
-        List<LfMeasurement> readings = aggregate(new MeasurementAggregation().setBusInjectionPolicy(
-                MeasurementAggregation.BusInjectionPolicy.SUM_METERED));
+        List<LfMeasurement> readings = aggregate(new MeasurementAggregation().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED));
 
         assertEquals(1, readings.stream().filter(m -> m.type() == AcEquationType.BUS_TARGET_V).count(),
                 "two bays reporting one bus voltage are one measurement of it");
@@ -522,9 +522,8 @@ class MeasurementAggregatorTest {
         meter(load, "v2", Measurement.Type.VOLTAGE, null, 1.04 * nominalV, 0.02 * nominalV);
 
         List<LfMeasurement> readings = aggregate(new MeasurementAggregation()
-                .setBusInjectionPolicy(MeasurementAggregation.BusInjectionPolicy.SUM_METERED)
-                .setDuplicateMeasurementPolicy(
-                        MeasurementAggregation.DuplicateMeasurementPolicy.KEEP_ALL));
+                .setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)
+                .setDuplicateMeasurementPolicy(DuplicateMeasurementPolicy.KEEP_ALL));
 
         assertEquals(List.of(1.02, 1.04), readings.stream()
                 .filter(m -> m.type() == AcEquationType.BUS_TARGET_V)
@@ -540,9 +539,8 @@ class MeasurementAggregatorTest {
         meter(load, "v2", Measurement.Type.VOLTAGE, null, 1.04 * nominalV, 0.02 * nominalV);
 
         MeasurementAggregation settings = new MeasurementAggregation()
-                .setBusInjectionPolicy(MeasurementAggregation.BusInjectionPolicy.SUM_METERED)
-                .setDuplicateMeasurementPolicy(
-                        MeasurementAggregation.DuplicateMeasurementPolicy.THROW);
+                .setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)
+                .setDuplicateMeasurementPolicy(DuplicateMeasurementPolicy.THROW);
 
         PowsyblException thrown = assertThrows(PowsyblException.class, () -> aggregate(settings));
         assertTrue(thrown.getMessage().contains("BUS_TARGET_V"), thrown.getMessage());
@@ -556,8 +554,7 @@ class MeasurementAggregatorTest {
         meter(load, "p1", Measurement.Type.ACTIVE_POWER, null, 21.7, 0.5);
         meter(load, "p2", Measurement.Type.ACTIVE_POWER, null, 21.7, 0.5);
 
-        var injection = of(aggregate(new MeasurementAggregation().setBusInjectionPolicy(
-                MeasurementAggregation.BusInjectionPolicy.SUM_METERED)), AcEquationType.BUS_TARGET_P)
+        var injection = of(aggregate(new MeasurementAggregation().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)), AcEquationType.BUS_TARGET_P)
                 .orElseThrow();
 
         // one device consuming 21.7 MW, read twice, is still one 21.7 MW device
@@ -571,8 +568,7 @@ class MeasurementAggregatorTest {
         double nominalV = load.getTerminal().getVoltageLevel().getNominalV();
         meter(load, "v", Measurement.Type.VOLTAGE, null, 1.03 * nominalV, 0.01 * nominalV);
 
-        var reading = of(aggregate(new MeasurementAggregation().setBusInjectionPolicy(
-                MeasurementAggregation.BusInjectionPolicy.SUM_METERED)), AcEquationType.BUS_TARGET_V).orElseThrow();
+        var reading = of(aggregate(new MeasurementAggregation().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)), AcEquationType.BUS_TARGET_V).orElseThrow();
 
         assertEquals(List.of("v"), reading.sourceMeasurementIds(),
                 "bad data detection reports culprits by IIDM measurement identifier, so a reading has"
@@ -599,8 +595,7 @@ class MeasurementAggregatorTest {
         meter(load, "v1", Measurement.Type.VOLTAGE, null, 1.02 * nominalV, 0.01 * nominalV);
         meter(load, "v2", Measurement.Type.VOLTAGE, null, 1.04 * nominalV, 0.02 * nominalV);
 
-        var merged = of(aggregate(new MeasurementAggregation().setBusInjectionPolicy(
-                MeasurementAggregation.BusInjectionPolicy.SUM_METERED)), AcEquationType.BUS_TARGET_V).orElseThrow();
+        var merged = of(aggregate(new MeasurementAggregation().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)), AcEquationType.BUS_TARGET_V).orElseThrow();
 
         assertEquals(List.of("v1", "v2"), merged.sourceMeasurementIds(),
                 "merging loses which of the two is wrong, so it must at least report that it was one"
@@ -626,12 +621,19 @@ class MeasurementAggregatorTest {
         meter(load, null, Measurement.Type.VOLTAGE, null, 1.03 * nominalV, 0.01 * nominalV);
         meter(load, null, Measurement.Type.ACTIVE_POWER, null, 21.7, 0.5);
 
-        List<LfMeasurement> readings = aggregate(new MeasurementAggregation().setBusInjectionPolicy(
-                MeasurementAggregation.BusInjectionPolicy.SUM_METERED));
+        List<LfMeasurement> readings = aggregate(new MeasurementAggregation().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED));
 
         var voltage = of(readings, AcEquationType.BUS_TARGET_V).orElseThrow();
         assertEquals(1.03, voltage.valuePu(), 1e-12);
         assertTrue(voltage.sourceMeasurementIds().isEmpty(), "there is no meter to name");
         assertTrue(of(readings, AcEquationType.BUS_TARGET_P).orElseThrow().sourceMeasurementIds().isEmpty());
+    }
+
+    @Test
+    void aZeroInjectionAsAnEqualityConstraintIsRefused() {
+        MeasurementAggregation settings = new MeasurementAggregation();
+
+        assertThrows(IllegalArgumentException.class, () -> settings.setZeroInjectionMode(ZeroInjectionMode.EQUALITY_CONSTRAINT));
+        assertEquals(ZeroInjectionMode.HIGH_CONFIDENCE_MEASUREMENT, settings.getZeroInjectionMode());
     }
 }

@@ -7,6 +7,10 @@
  */
 package com.powsybl.openloadflow.se;
 
+import com.powsybl.stateestimation.StateEstimationParameters.BusInjectionPolicy;
+import com.powsybl.stateestimation.StateEstimationParameters.DuplicateMeasurementPolicy;
+import com.powsybl.stateestimation.StateEstimationParameters.ZeroInjectionMode;
+
 import java.util.Objects;
 
 /**
@@ -16,36 +20,6 @@ import java.util.Objects;
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
  */
 public class MeasurementAggregation {
-
-    /** How a bus injection is formed when only some of the devices on the bus carry a meter. */
-    public enum BusInjectionPolicy {
-        /**
-         * Form a bus injection only where every device on the bus has a meter for that
-         * quantity. An unmetered device carrying power would otherwise be read as zero,
-         * which moves the injection by the whole of its output.
-         */
-        REQUIRE_ALL_METERED,
-        /** Sum the metered devices and treat the rest as contributing nothing. */
-        SUM_METERED
-    }
-
-    /** How a bus known to inject nothing is handled. */
-    public enum ZeroInjectionMode {
-        /** A bus with no device, or the star bus of a three winding transformer, is treated like any other unmeasured bus. */
-        IGNORED,
-        /** A zero-valued measurement with a very small standard deviation. */
-        HIGH_CONFIDENCE_MEASUREMENT
-    }
-
-    /** What to do with two meters reading the same quantity at the same place. */
-    public enum DuplicateMeasurementPolicy {
-        /** Combine into one reading weighted by the inverse of each variance. */
-        MERGE_INVERSE_VARIANCE,
-        /** Let every reading contribute its own row. */
-        KEEP_ALL,
-        /** Refuse to aggregate. */
-        THROW
-    }
 
     private BusInjectionPolicy busInjectionPolicy = BusInjectionPolicy.REQUIRE_ALL_METERED;
 
@@ -81,7 +55,11 @@ public class MeasurementAggregation {
         return zeroInjectionMode;
     }
 
+    /** A bus with no device, or the star bus of a three winding transformer, injects nothing. */
     public MeasurementAggregation setZeroInjectionMode(ZeroInjectionMode zeroInjectionMode) {
+        if (zeroInjectionMode == ZeroInjectionMode.EQUALITY_CONSTRAINT) {
+            throw new IllegalArgumentException("Zero injections as equality constraints are not supported");
+        }
         this.zeroInjectionMode = Objects.requireNonNull(zeroInjectionMode);
         return this;
     }

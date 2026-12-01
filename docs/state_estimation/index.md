@@ -14,18 +14,16 @@ PowSyBl Core has a solver-agnostic `state-estimation-api` module since
 operations behind one provider, `analyseObservability`, `estimate` and `detectBadData`,
 along with the parameters and results they exchange.
 
-The types here are already shaped after that API. What is missing is the provider itself:
-`@AutoService` and `ServiceLoader` need the real interface on the classpath, and the module
-first ships with Core 7.5.0, while this repository builds against 7.4.0. Once it builds against
-a Core release that carries the module, `WlsStateEstimator` becomes the engine behind a
-`StateEstimationProvider` with no change to the types below.
+The types here are already shaped after that API, and the policies and statuses the two share
+are the API's own enums. What is missing is the provider itself: `WlsStateEstimator` becomes the
+engine behind a `StateEstimationProvider` with no change to the types below.
 
 | Here | In the API |
 |---|---|
 | `WlsParameters`, holding the tolerance, the iteration cap and the two safeguards of the iteration | an `Extension<StateEstimationParameters>` contributed by this provider, since none of them changes what the answer means |
 | `LfMeasurement`, a reading keyed on the `AcEquationType` of what it measures | built from the IIDM measurement extensions a network already carries |
 | `WlsResult`, already shaped after `ComponentResult` and carrying `BusResult` and `BranchResult` in IIDM units | one entry in `StateEstimationResult.getComponentResults()`, with its bus and branch results merged into the network-wide lists |
-| `WlsResult.Status` and `getStatusText()` | `ComponentResult.Status` and its own status text, with the same four values so nothing is translated |
+| `WlsResult.getStatus()` and `getStatusText()` | `ComponentResult.Status`, which the result holds as is, and its status text |
 | the standard deviations on `WlsResult.BusResult` | `StateEstimationResult.QuantityAccuracy`, for `Quantity.VOLTAGE`. The accuracy of an estimated flow needs the same propagation applied to a branch term and is not reported yet |
 | `WlsResult.MeasurementResult`, one per reading, carrying its residual, its normalized residual and the IIDM measurements it came from | `StateEstimationResult.MeasurementResult`, which names a reading by `getMeasurementId()`, and the input a `BadDataResult` is decided from |
 | nothing yet | `ObservabilityResult`, from a measurement-graph traversal not implemented here |
@@ -82,7 +80,7 @@ defaults:
 
 ## How a run can end
 
-`WlsResult.Status` carries the four values of `ComponentResult.Status` in the Core API.
+`WlsResult.getStatus()` returns the `ComponentResult.Status` of the Core API.
 `ESTIMATED` means the iteration met the tolerance. The other three are distinguished rather
 than lumped together, because they call for different things from whoever reads them:
 

@@ -34,6 +34,8 @@ import com.powsybl.openloadflow.network.impl.LfLegBranch;
 import com.powsybl.openloadflow.network.impl.LfStarBus;
 import com.powsybl.openloadflow.network.impl.Networks;
 import com.powsybl.openloadflow.util.PerUnit;
+import com.powsybl.stateestimation.StateEstimationParameters.BusInjectionPolicy;
+import com.powsybl.stateestimation.StateEstimationParameters.ZeroInjectionMode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -271,7 +273,7 @@ public class MeasurementAggregator {
     }
 
     private void emitBusInjection(InjectionKey key, InjectionBucket bucket, List<LfMeasurement> aggregated) {
-        if (settings.getBusInjectionPolicy() == MeasurementAggregation.BusInjectionPolicy.REQUIRE_ALL_METERED
+        if (settings.getBusInjectionPolicy() == BusInjectionPolicy.REQUIRE_ALL_METERED
                 && !bucket.coversEveryDevice()) {
             LOG.debug("No {} injection formed at bus {}: {} of {} devices are metered",
                     key.active() ? "active" : "reactive", key.busId(),
@@ -292,7 +294,7 @@ public class MeasurementAggregator {
      * star bus of a three winding transformer is one by construction and has no IIDM bus to ask.
      */
     private void addZeroInjections(Network network, List<LfMeasurement> aggregated) {
-        if (settings.getZeroInjectionMode() == MeasurementAggregation.ZeroInjectionMode.IGNORED) {
+        if (settings.getZeroInjectionMode() == ZeroInjectionMode.IGNORED) {
             return;
         }
         for (LfBus lfBus : lfNetwork.getBuses()) {

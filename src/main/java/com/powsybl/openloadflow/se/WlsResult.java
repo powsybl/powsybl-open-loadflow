@@ -8,6 +8,7 @@
 package com.powsybl.openloadflow.se;
 
 import com.powsybl.openloadflow.ac.equations.AcEquationType;
+import com.powsybl.stateestimation.StateEstimationResult.ComponentResult.Status;
 
 import java.util.List;
 import java.util.Objects;
@@ -25,18 +26,6 @@ import java.util.Objects;
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
  */
 public final class WlsResult {
-
-    /** Mirrors {@code StateEstimationResult.ComponentResult.Status}. */
-    public enum Status {
-        /** The measurements determined the state and the iteration met the tolerance. */
-        ESTIMATED,
-        /** The gain matrix is singular: the measurements leave the state undetermined. */
-        UNOBSERVABLE,
-        /** The iteration reached its cap with the fit still improving. */
-        DID_NOT_CONVERGE,
-        /** The estimation could not be carried out, for instance because the iteration diverged. */
-        FAILED
-    }
 
     private final Status status;
 
@@ -81,6 +70,10 @@ public final class WlsResult {
         this.measurementResults = List.copyOf(Objects.requireNonNull(measurementResults));
     }
 
+    /**
+     * {@code UNOBSERVABLE} where the gain matrix is singular, so the readings leave the state
+     * undetermined, and {@code FAILED} where the iteration diverged or hit a value it cannot use.
+     */
     public Status getStatus() {
         return status;
     }
