@@ -49,6 +49,8 @@ public final class ReductionEngine {
         // Retrieve the zones decomposition
         ZoneDecomposition zones = wardEquivalent.getZones();
 
+        String suffix = equivalentSuffix == null ? "" : equivalentSuffix;
+
         // Init list of reduction changes
         // Retrieve now the list of voltage levels and substations to remove as the following operations may invalidate buses
         List<VoltageLevel> voltageLevelsToRemove = Stream.concat(zones.getBoundaryBuses().stream(), zones.getExternalBuses().stream())
@@ -63,7 +65,7 @@ public final class ReductionEngine {
 
         // Create new voltage levels for boundary buses
         for (LfBus boundaryBus : zones.getBoundaryBuses()) {
-            String newVlId = boundaryBus.getVoltageLevelId() + equivalentSuffix;
+            String newVlId = boundaryBus.getVoltageLevelId() + suffix;
             VoltageLevel newVl = zones.getNetwork().getVoltageLevel(newVlId);
             if (newVl == null) {
                 Substation boundarySubstation = zones.getNetwork().getVoltageLevel(boundaryBus.getVoltageLevelId()).getNullableSubstation();
@@ -80,7 +82,7 @@ public final class ReductionEngine {
             }
 
             Bus newBus = newVl.getBusBreakerView().newBus()
-                .setId(getBusId(boundaryBus, equivalentSuffix))
+                .setId(getBusId(boundaryBus, suffix))
                 .add();
 
             // Move the internal-boundary branches to the new bus on the boundary side
@@ -96,9 +98,9 @@ public final class ReductionEngine {
         substationsToRemove.forEach(Substation::remove);
 
         // Add equivalents
-        List<Line> addedLines = addEquivalentBranches(wardEquivalent.getEquivalentBranches(), zones.getNetwork(), equivalentSuffix);
-        List<ShuntCompensator> addedShuntCompensators = addEquivalentShunts(wardEquivalent.getEquivalentShunts(), zones.getNetwork(), equivalentSuffix);
-        List<Generator> addedGenerators = addEquivalentInjections(wardEquivalent.getEquivalentInjections(), zones.getNetwork(), equivalentSuffix);
+        List<Line> addedLines = addEquivalentBranches(wardEquivalent.getEquivalentBranches(), zones.getNetwork(), suffix);
+        List<ShuntCompensator> addedShuntCompensators = addEquivalentShunts(wardEquivalent.getEquivalentShunts(), zones.getNetwork(), suffix);
+        List<Generator> addedGenerators = addEquivalentInjections(wardEquivalent.getEquivalentInjections(), zones.getNetwork(), suffix);
 
         return new ReductionChanges(voltageLevelsToRemove, addedLines, addedShuntCompensators, addedGenerators);
     }
