@@ -11,14 +11,22 @@ import com.powsybl.iidm.network.Country;
 import com.powsybl.iidm.network.Network;
 import com.powsybl.iidm.network.Substation;
 import com.powsybl.iidm.network.VoltageLevel;
+import com.powsybl.loadflow.LoadFlowParameters;
+import com.powsybl.math.matrix.MatrixFactory;
+import com.powsybl.openloadflow.OpenLoadFlowParameters;
+import com.powsybl.openloadflow.ac.AcLoadFlowParameters;
+import com.powsybl.openloadflow.graph.dtree.DTreeGraphConnectivityFactory;
 import com.powsybl.openloadflow.network.LfBus;
 import com.powsybl.openloadflow.network.LfNetwork;
+import com.powsybl.openloadflow.network.impl.LfNetworkLoaderImpl;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * A partition of a {@link LfNetwork} into lists of internal, boundary, and external {@link LfBus}
+ * A partition of a {@link Network} into lists of internal, boundary, and external {@link LfBus}
  *
  * <p>
  * The internal buses are those that belong to a specified set of internal {@link VoltageLevel};
@@ -30,32 +38,53 @@ import java.util.stream.Collectors;
  */
 public final class ZoneDecomposition {
 
+    private final Network network;
+    private final LfNetwork lfNetwork;
     private final List<LfBus> internalBuses;
     private final List<LfBus> boundaryBuses;
     private final List<LfBus> externalBuses;
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(ZoneDecomposition.class);
+
     /**
-     * Create a new ZoneDecomposition instance for the given lists of internal, boundary and external buses.
+     * Create a new ZoneDecomposition instance for the given network, lfNetwork and zones.
      *
+     * @param network The decomposed network
+     * @param lfNetwork The main LfNetwork of the network
      * @param internalBuses The list of buses in the internal zone
      * @param boundaryBuses The list of buses in the boundary zone
      * @param externalBuses The list of buses in the external zone
      */
-    private ZoneDecomposition(List<LfBus> internalBuses, List<LfBus> boundaryBuses, List<LfBus> externalBuses) {
+    private ZoneDecomposition(Network network, LfNetwork lfNetwork, List<LfBus> internalBuses, List<LfBus> boundaryBuses, List<LfBus> externalBuses) {
+        this.network = network;
+        this.lfNetwork = lfNetwork;
         this.internalBuses = internalBuses;
         this.boundaryBuses = boundaryBuses;
         this.externalBuses = externalBuses;
     }
 
     /**
-     * Decompose a {@link LfNetwork} into lists of internal, boundary, and external {@link LfBus}
+     * Decompose a {@link Network} into lists of internal, boundary, and external {@link LfBus}
      * based on specified internal {@link VoltageLevel} IDs.
      *
-     * @param lfNetwork the {@link LfNetwork} to decompose
+     * @param network the {@link Network} to decompose
      * @param internalVoltageLevelIds the set of internal {@link VoltageLevel} IDs
-     * @return A {@link ZoneDecomposition} instance containing the lists of internal, boundary, and external buses
+     * @param lfParameters the load flow parameters for the LfNetwork calculation
+     * @param matrixFactory the matrix factory for the LfNetwork calculation
+     * @return A {@link ZoneDecomposition} instance containing the network decomposition into zones
      */
-    public static ZoneDecomposition decompose(LfNetwork lfNetwork, Set<String> internalVoltageLevelIds) {
+    public static ZoneDecomposition decompose(Network network, Set<String> internalVoltageLevelIds, LoadFlowParameters lfParameters, MatrixFactory matrixFactory) {
+        // Create a LfNetwork
+        OpenLoadFlowParameters lfParametersExt = OpenLoadFlowParameters.get(lfParameters);
+        AcLoadFlowParameters acLfParameters = OpenLoadFlowParameters.createAcParameters(
+            network, lfParameters, lfParametersExt, matrixFactory, new DTreeGraphConnectivityFactory<>()
+        );
+        List<LfNetwork> lfNetworks = LfNetwork.load(network, new LfNetworkLoaderImpl(), acLfParameters.getNetworkParameters());
+        if (lfNetworks.size() > 1) {
+            LOGGER.warn("More than one LfNetwork found, only the first one will be used");
+        }
+        LfNetwork lfNetwork = lfNetworks.getFirst();
+
         // Initialize zones lists
         List<LfBus> internalBuses = new ArrayList<>();
         List<LfBus> boundaryBuses = new ArrayList<>();
@@ -75,7 +104,7 @@ public final class ZoneDecomposition {
             });
 
         // Return the partition in the form of a ZoneDecomposition instance
-        return new ZoneDecomposition(internalBuses, boundaryBuses, externalBuses);
+        return new ZoneDecomposition(network, lfNetwork, internalBuses, boundaryBuses, externalBuses);
     }
 
     private static boolean isBoundaryBus(LfBus lfBus, Set<String> internalVoltageLevelIds) {
@@ -92,27 +121,45 @@ public final class ZoneDecomposition {
     }
 
     /**
-     * Get the list of internal buses.
+     * Get the decomposed network.
      *
-     * @return the list of internal buses
+     * @return the decomposed network
+     */
+    public Network getNetwork() {
+        return network;
+    }
+
+    /**
+     * Get the main LfNetwork of the network.
+     *
+     * @return the main LfNetwork of the network
+     */
+    public LfNetwork getLfNetwork() {
+        return lfNetwork;
+    }
+
+    /**
+     * Get the list of buses in the internal zone.
+     *
+     * @return the list of buses in the internal zone
      */
     public List<LfBus> getInternalBuses() {
         return internalBuses;
     }
 
     /**
-     * Get the list of boundary buses.
+     * Get the list of buses in the boundary zone.
      *
-     * @return the list of boundary buses
+     * @return the list of buses in the boundary zone
      */
     public List<LfBus> getBoundaryBuses() {
         return boundaryBuses;
     }
 
     /**
-     * Get the list of external buses.
+     * Get the list of buses in the external zone.
      *
-     * @return the list of external buses
+     * @return the list of buses in the external zone
      */
     public List<LfBus> getExternalBuses() {
         return externalBuses;

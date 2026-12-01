@@ -11,11 +11,9 @@ import com.powsybl.ieeecdf.converter.IeeeCdfNetworkFactory;
 import com.powsybl.iidm.network.Network;
 import com.powsybl.loadflow.LoadFlow;
 import com.powsybl.loadflow.LoadFlowParameters;
+import com.powsybl.math.matrix.MatrixFactory;
 import com.powsybl.math.matrix.SparseMatrixFactory;
 import com.powsybl.openloadflow.OpenLoadFlowProvider;
-import com.powsybl.openloadflow.network.LfNetwork;
-import com.powsybl.openloadflow.network.LfNetworkParameters;
-import com.powsybl.openloadflow.network.impl.LfNetworkLoaderImpl;
 import com.powsybl.openloadflow.reduction.ReductionEngine.*;
 import org.junit.jupiter.api.Test;
 
@@ -84,15 +82,14 @@ class WardEquivalentTest {
     }
 
     private WardEquivalent getWardEquivalent(Network network, Set<String> internalVlIds) {
-        LoadFlow.Runner loadFlowRunner = new LoadFlow.Runner(new OpenLoadFlowProvider(new SparseMatrixFactory()));
+        MatrixFactory matrixFactory = new SparseMatrixFactory();
+        LoadFlow.Runner loadFlowRunner = new LoadFlow.Runner(new OpenLoadFlowProvider(matrixFactory));
         LoadFlowParameters parameters = new LoadFlowParameters();
         loadFlowRunner.run(network, parameters);
-        List<LfNetwork> lfNetworks = LfNetwork.load(network, new LfNetworkLoaderImpl(), new LfNetworkParameters());
-        LfNetwork lfNetwork = lfNetworks.getFirst();
 
-        ZoneDecomposition zones = ZoneDecomposition.decompose(lfNetwork, internalVlIds);
+        ZoneDecomposition zones = ZoneDecomposition.decompose(network, internalVlIds, parameters, matrixFactory);
 
-        return WardEquivalent.calculate(lfNetwork, zones, WardEquivalentType.STANDARD, new SparseMatrixFactory());
+        return WardEquivalent.calculate(zones, WardEquivalentType.STANDARD, matrixFactory);
     }
 
     private void assertEquivalentBranch(EquivalentBranch branch, String bus1, String bus2, double g, double b) {

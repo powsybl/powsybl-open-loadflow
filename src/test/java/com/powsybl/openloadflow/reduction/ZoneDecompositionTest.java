@@ -10,10 +10,9 @@ package com.powsybl.openloadflow.reduction;
 import com.powsybl.ieeecdf.converter.IeeeCdfNetworkFactory;
 import com.powsybl.iidm.network.Country;
 import com.powsybl.iidm.network.Network;
+import com.powsybl.loadflow.LoadFlowParameters;
+import com.powsybl.math.matrix.SparseMatrixFactory;
 import com.powsybl.openloadflow.network.LfBus;
-import com.powsybl.openloadflow.network.LfNetwork;
-import com.powsybl.openloadflow.network.LfNetworkParameters;
-import com.powsybl.openloadflow.network.impl.LfNetworkLoaderImpl;
 import com.powsybl.openloadflow.test.networks.FourBusNetworkFactory;
 import org.junit.jupiter.api.Test;
 
@@ -32,11 +31,9 @@ class ZoneDecompositionTest {
     @Test
     void testZoneDecompositionWith4BusNetwork() {
         Network network = create4BusNetwork();
-        List<LfNetwork> lfNetworks = LfNetwork.load(network, new LfNetworkLoaderImpl(), new LfNetworkParameters());
-        LfNetwork lfNetwork = lfNetworks.getFirst();
         Set<String> internalVlIds = Set.of("VL1");
 
-        ZoneDecomposition zones = ZoneDecomposition.decompose(lfNetwork, internalVlIds);
+        ZoneDecomposition zones = ZoneDecomposition.decompose(network, internalVlIds, new LoadFlowParameters(), new SparseMatrixFactory());
 
         Set<String> boundaryVlIds = getVoltageLevelsIds(zones.getBoundaryBuses());
         Set<String> expectedBoundaryVLIds = Set.of("VL2", "VL3");
@@ -50,11 +47,9 @@ class ZoneDecompositionTest {
     @Test
     void testZoneDecompositionWithIEEE118() {
         Network network = IeeeCdfNetworkFactory.create118();
-        List<LfNetwork> lfNetworks = LfNetwork.load(network, new LfNetworkLoaderImpl(), new LfNetworkParameters());
-        LfNetwork lfNetwork = lfNetworks.getFirst();
         Set<String> internalVlIds = getIEEE118InternalVlIds();
 
-        ZoneDecomposition zones = ZoneDecomposition.decompose(lfNetwork, internalVlIds);
+        ZoneDecomposition zones = ZoneDecomposition.decompose(network, internalVlIds, new LoadFlowParameters(), new SparseMatrixFactory());
 
         Set<String> boundaryVlIds = getVoltageLevelsIds(zones.getBoundaryBuses());
         Set<String> expectedBoundaryVLIds = getIEEE118BoundaryVlIds();
