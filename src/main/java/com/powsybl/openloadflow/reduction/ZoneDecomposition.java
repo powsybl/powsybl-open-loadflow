@@ -18,58 +18,76 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * Decompose a {@link LfNetwork} into lists of internal, boundary, and external {@link LfBus}
- * based on specified internal {@link VoltageLevel} IDs.
+ * A partition of a {@link LfNetwork} into lists of internal, boundary, and external {@link LfBus}
+ *
+ * <p>
+ * The internal buses are those that belong to a specified set of internal {@link VoltageLevel};
+ * the boundary buses are those that are not in said voltage levels but directly connected to buses belonging to them;
+ * and the external buses are those that are not inside specified voltage levels nor directly connected to their buses.
+ * </p>
  *
  * @author Romain Courtier {@literal <romain.courtier at rte-france.com>}
  */
 public final class ZoneDecomposition {
 
-    private final LfNetwork lfNetwork;
-    private final Set<String> internalVoltageLevelIds;
     private final List<LfBus> internalBuses;
     private final List<LfBus> boundaryBuses;
     private final List<LfBus> externalBuses;
 
     /**
-     * Create a new ZoneDecomposition instance for the given network and set of internal voltage level IDs.
+     * Create a new ZoneDecomposition instance for the given lists of internal, boundary and external buses.
+     *
+     * @param internalBuses The list of buses in the internal zone
+     * @param boundaryBuses The list of buses in the boundary zone
+     * @param externalBuses The list of buses in the external zone
+     */
+    private ZoneDecomposition(List<LfBus> internalBuses, List<LfBus> boundaryBuses, List<LfBus> externalBuses) {
+        this.internalBuses = internalBuses;
+        this.boundaryBuses = boundaryBuses;
+        this.externalBuses = externalBuses;
+    }
+
+    /**
+     * Decompose a {@link LfNetwork} into lists of internal, boundary, and external {@link LfBus}
+     * based on specified internal {@link VoltageLevel} IDs.
      *
      * @param lfNetwork the {@link LfNetwork} to decompose
      * @param internalVoltageLevelIds the set of internal {@link VoltageLevel} IDs
+     * @return A {@link ZoneDecomposition} instance containing the lists of internal, boundary, and external buses
      */
-    public ZoneDecomposition(LfNetwork lfNetwork, Set<String> internalVoltageLevelIds) {
-        this.lfNetwork = Objects.requireNonNull(lfNetwork);
-        this.internalVoltageLevelIds = Objects.requireNonNull(internalVoltageLevelIds);
-        internalBuses = new ArrayList<>();
-        boundaryBuses = new ArrayList<>();
-        externalBuses = new ArrayList<>();
-        decompose();
-    }
+    public static ZoneDecomposition decompose(LfNetwork lfNetwork, Set<String> internalVoltageLevelIds) {
+        // Initialize zones lists
+        List<LfBus> internalBuses = new ArrayList<>();
+        List<LfBus> boundaryBuses = new ArrayList<>();
+        List<LfBus> externalBuses = new ArrayList<>();
 
-    private void decompose() {
         // Decompose the network into internal, boundary and external buses
         lfNetwork.getBuses().stream()
             .sorted(Comparator.comparing(LfBus::getNum))
             .forEach(b -> {
-                if (isInternalBus(b)) {
+                if (isInternalBus(b, internalVoltageLevelIds)) {
                     internalBuses.add(b);
-                } else if (isBoundaryBus(b)) {
+                } else if (isBoundaryBus(b, internalVoltageLevelIds)) {
                     boundaryBuses.add(b);
                 } else {
                     externalBuses.add(b);
                 }
             });
+
+        // Return the partition in the form of a ZoneDecomposition instance
+        return new ZoneDecomposition(internalBuses, boundaryBuses, externalBuses);
     }
 
-    private boolean isBoundaryBus(LfBus lfBus) {
+    private static boolean isBoundaryBus(LfBus lfBus, Set<String> internalVoltageLevelIds) {
         // A boundary bus is an external bus having a branch linking it to an internal bus
         return lfBus != null
-            && !isInternalBus(lfBus)
+            && !isInternalBus(lfBus, internalVoltageLevelIds)
             && lfBus.getBranches().stream()
-            .anyMatch(br -> isInternalBus(br.getBus1()) || isInternalBus(br.getBus2()));
+            .anyMatch(br -> isInternalBus(br.getBus1(), internalVoltageLevelIds)
+                || isInternalBus(br.getBus2(), internalVoltageLevelIds));
     }
 
-    private boolean isInternalBus(LfBus bus) {
+    private static boolean isInternalBus(LfBus bus, Set<String> internalVoltageLevelIds) {
         return bus != null && internalVoltageLevelIds.contains(bus.getVoltageLevelId());
     }
 

@@ -90,7 +90,7 @@ class WardEquivalentTest {
         List<LfNetwork> lfNetworks = LfNetwork.load(network, new LfNetworkLoaderImpl(), new LfNetworkParameters());
         LfNetwork lfNetwork = lfNetworks.getFirst();
 
-        ZoneDecomposition zones = new ZoneDecomposition(lfNetwork, internalVlIds);
+        ZoneDecomposition zones = ZoneDecomposition.decompose(lfNetwork, internalVlIds);
 
         return new WardEquivalent(lfNetwork, zones, WardEquivalentType.STANDARD, new SparseMatrixFactory());
     }
