@@ -35,9 +35,9 @@ import com.powsybl.loadflow.json.LoadFlowParametersJsonModule;
 import com.powsybl.math.matrix.MatrixFactory;
 import com.powsybl.math.matrix.SparseMatrixFactory;
 import com.powsybl.openloadflow.OpenLoadFlowParameters;
-import com.powsybl.openloadflow.graph.EvenShiloachGraphDecrementalConnectivityFactory;
 import com.powsybl.openloadflow.graph.GraphConnectivityFactory;
-import com.powsybl.openloadflow.graph.NaiveGraphConnectivityFactory;
+import com.powsybl.openloadflow.graph.dtree.DTreeGraphConnectivityFactory;
+import com.powsybl.openloadflow.lf.util.LfReports;
 import com.powsybl.openloadflow.network.LfBranch;
 import com.powsybl.openloadflow.network.LfBus;
 import com.powsybl.openloadflow.network.action.Actions;
@@ -45,7 +45,6 @@ import com.powsybl.openloadflow.network.impl.PropagatedContingencyCreationParame
 import com.powsybl.openloadflow.util.DebugUtil;
 import com.powsybl.openloadflow.util.PowsyblOpenLoadFlowVersion;
 import com.powsybl.openloadflow.util.ProviderConstants;
-import com.powsybl.openloadflow.util.Reports;
 import com.powsybl.sensitivity.*;
 import com.powsybl.sensitivity.json.SensitivityJsonModule;
 import org.slf4j.Logger;
@@ -88,7 +87,7 @@ public class OpenSensitivityAnalysisProvider implements SensitivityAnalysisProvi
     }
 
     public OpenSensitivityAnalysisProvider(MatrixFactory matrixFactory) {
-        this(matrixFactory, new EvenShiloachGraphDecrementalConnectivityFactory<>());
+        this(matrixFactory, new DTreeGraphConnectivityFactory<>());
     }
 
     public OpenSensitivityAnalysisProvider(MatrixFactory matrixFactory, GraphConnectivityFactory<LfBus, LfBranch> connectivityFactory) {
@@ -158,7 +157,7 @@ public class OpenSensitivityAnalysisProvider implements SensitivityAnalysisProvi
         OpenLoadFlowParameters.log(loadFlowParameters, loadFlowParametersExt);
 
         network.getVariantManager().setWorkingVariant(workingVariantId);
-        ReportNode sensiReportNode = Reports.createSensitivityAnalysis(reportNode, network.getId());
+        ReportNode sensiReportNode = LfReports.createSensitivityAnalysis(reportNode, network.getId());
 
         OpenSensitivityAnalysisParameters sensitivityAnalysisParametersExt =
                 OpenSensitivityAnalysisParameters.getOrDefault(sensitivityAnalysisParameters);
@@ -176,7 +175,7 @@ public class OpenSensitivityAnalysisProvider implements SensitivityAnalysisProvi
             .setContingencyPropagation(false)
             .setShuntCompensatorVoltageControlOn(!loadFlowParameters.isDc() && loadFlowParameters.isShuntCompensatorVoltageControlOn())
             .setSlackDistributionOnConformLoad(loadFlowParameters.getBalanceType() == LoadFlowParameters.BalanceType.PROPORTIONAL_TO_CONFORM_LOAD)
-            .setHvdcAcEmulation(!loadFlowParameters.isDc() && loadFlowParameters.isHvdcAcEmulation());
+            .setHvdcAcEmulation(loadFlowParameters.isHvdcAcEmulation());
 
         SensitivityFactorReader decoratedFactorReader = factorReader;
 
@@ -225,7 +224,7 @@ public class OpenSensitivityAnalysisProvider implements SensitivityAnalysisProvi
 
         GraphConnectivityFactory<LfBus, LfBranch> selectedConnectivityFactory;
         if (!operatorStrategies.isEmpty() && !connectivityFactory.supportsIncremental()) {
-            selectedConnectivityFactory = new NaiveGraphConnectivityFactory<>(LfBus::getNum);
+            selectedConnectivityFactory = new DTreeGraphConnectivityFactory<>();
         } else {
             selectedConnectivityFactory = connectivityFactory;
         }
@@ -238,6 +237,7 @@ public class OpenSensitivityAnalysisProvider implements SensitivityAnalysisProvi
         }
         analysis.analyse(network, workingVariantId, contingencies, operatorStrategies, actions, creationParameters, variableSets,
                 decoratedFactorReader, resultWriter, sensiReportNode, sensitivityAnalysisParametersExt, computationManager.getExecutor());
+        resultWriter.computationComplete();
         return null;
     }
 

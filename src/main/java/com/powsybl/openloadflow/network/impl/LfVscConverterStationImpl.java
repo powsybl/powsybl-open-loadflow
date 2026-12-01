@@ -77,7 +77,7 @@ public class LfVscConverterStationImpl extends AbstractLfGenerator implements Lf
             return hvdcDanglingInIidm ? 0 : super.getTargetP();
         } else {
             if (hvdc.isAcEmulation()) {
-                if (hvdc.isDisabled() || hvdc.getBus1().isDisabled() || hvdc.getBus2().isDisabled()) {
+                if (hvdc.isDisabled()) {
                     return 0;
                 }
                 return switch (hvdc.getAcEmulationControl().getAcEmulationStatus()) {
@@ -127,6 +127,25 @@ public class LfVscConverterStationImpl extends AbstractLfGenerator implements Lf
     public double getMaxP() {
         HvdcLine hvdcLine = getStation().getHvdcLine();
         return hvdcLine != null ? hvdcLine.getMaxP() / PerUnit.SB : Double.MAX_VALUE;
+    }
+
+    private double getComputedActivePower() {
+        if (hvdc != null && hvdc.isAcEmulation() && !hvdc.isDisabled()) {
+            LfHvdc.AcEmulationControl emulationControl = hvdc.getAcEmulationControl();
+            emulationControl.computeAcEmulationActivePowerFlow();
+            return hvdc.getConverterStation1() == this ? -emulationControl.getComputedAcEmulationP1() : -emulationControl.getComputedAcEmulationP2();
+        }
+        return super.getTargetP();
+    }
+
+    @Override
+    public double getMinQ() {
+        return getMinQ(getComputedActivePower());
+    }
+
+    @Override
+    public double getMaxQ() {
+        return getMaxQ(getComputedActivePower());
     }
 
     @Override
