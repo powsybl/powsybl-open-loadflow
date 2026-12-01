@@ -36,7 +36,7 @@ class ZoneDecompositionTest {
         LfNetwork lfNetwork = lfNetworks.getFirst();
         Set<String> internalVlIds = Set.of("VL1");
 
-        ZoneDecomposition zones = new ZoneDecomposition(lfNetwork, internalVlIds);
+        ZoneDecomposition zones = ZoneDecomposition.decompose(lfNetwork, internalVlIds);
 
         Set<String> boundaryVlIds = getVoltageLevelsIds(zones.getBoundaryBuses());
         Set<String> expectedBoundaryVLIds = Set.of("VL2", "VL3");
@@ -54,7 +54,7 @@ class ZoneDecompositionTest {
         LfNetwork lfNetwork = lfNetworks.getFirst();
         Set<String> internalVlIds = getIEEE118InternalVlIds();
 
-        ZoneDecomposition zones = new ZoneDecomposition(lfNetwork, internalVlIds);
+        ZoneDecomposition zones = ZoneDecomposition.decompose(lfNetwork, internalVlIds);
 
         Set<String> boundaryVlIds = getVoltageLevelsIds(zones.getBoundaryBuses());
         Set<String> expectedBoundaryVLIds = getIEEE118BoundaryVlIds();
