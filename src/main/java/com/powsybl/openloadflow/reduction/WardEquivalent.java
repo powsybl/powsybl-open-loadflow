@@ -40,52 +40,47 @@ import java.util.stream.Collectors;
  *
  * @author Romain Courtier {@literal <romain.courtier at rte-france.com>}
  */
-public class WardEquivalent {
+public final class WardEquivalent {
 
-    private final Matrix yMatrix;
-    private final AdmittanceEquationSystem yEquationSystem;
-    private final MatrixFactory matrixFactory;
-    private final List<LfBus> internalBuses;
-    private final List<LfBus> boundaryBuses;
-    private final List<LfBus> externalBuses;
-    private final List<EquivalentBranch> equivalentBranches = new ArrayList<>();
-    private final List<EquivalentShunt> equivalentShunts = new ArrayList<>();
-    private final List<EquivalentInjection> equivalentInjections = new ArrayList<>();
+    private final List<EquivalentBranch> equivalentBranches;
+    private final List<EquivalentShunt> equivalentShunts;
+    private final List<EquivalentInjection> equivalentInjections;
 
     /**
-     * Create a new WardEquivalent instance for the given network, zone decomposition, equivalent type and matrix factory.
+     * Create a new WardEquivalent instance for the given lists of equivalent branches, shunts and injections.
+     *
+     * @param equivalentBranches The list of equivalent branches from the Ward equivalent calculation.
+     * @param equivalentShunts The list of equivalent shunts from the Ward equivalent calculation.
+     * @param equivalentInjections The list of equivalent injections from the Ward equivalent calculation.
+     */
+    private WardEquivalent(List<EquivalentBranch> equivalentBranches, List<EquivalentShunt> equivalentShunts, List<EquivalentInjection> equivalentInjections) {
+        this.equivalentBranches = equivalentBranches;
+        this.equivalentShunts = equivalentShunts;
+        this.equivalentInjections = equivalentInjections;
+    }
+
+    /**
+     * Calculate the WardEquivalent for the given network, zone decomposition, equivalent type and matrix factory.
      *
      * @param lfNetwork The {@link LfNetwork} for which the admittance matrix is to be created.
-     * @param zoneDecomposition The {@link ZoneDecomposition} according to which the admittance matrix is to be partitioned.
+     * @param zones The {@link ZoneDecomposition} according to which the admittance matrix is to be partitioned.
      * @param wardEquivalentType The {@link WardEquivalentType} specifying the equivalent to be calculated.
      * @param matrixFactory The {@link MatrixFactory} for creating matrices used in the computations.
      */
-    public WardEquivalent(LfNetwork lfNetwork, ZoneDecomposition zoneDecomposition, WardEquivalentType wardEquivalentType, MatrixFactory matrixFactory) {
-        this.yEquationSystem = createEquationSystem(lfNetwork, wardEquivalentType);
+    public static WardEquivalent calculate(LfNetwork lfNetwork, ZoneDecomposition zones, WardEquivalentType wardEquivalentType, MatrixFactory matrixFactory) {
+        // Don't calculate the equivalent if the zone decomposition does not contain at least one internal, one boundary and one external bus
+        if (zones.getInternalBuses().isEmpty() || zones.getBoundaryBuses().isEmpty() || zones.getExternalBuses().isEmpty()) {
+            return new WardEquivalent(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+        }
+
+        // Calculate the admittance matrix
+        AdmittanceEquationSystem yEquationSystem = createEquationSystem(lfNetwork, wardEquivalentType);
+        Matrix yMatrix;
         try (AdmittanceMatrix y = AdmittanceMatrix.create(yEquationSystem, matrixFactory)) {
             yMatrix = y.getMatrix().transpose();
         }
-        this.matrixFactory = matrixFactory;
-        this.internalBuses = zoneDecomposition.getInternalBuses();
-        this.boundaryBuses = zoneDecomposition.getBoundaryBuses();
-        this.externalBuses = zoneDecomposition.getExternalBuses();
 
-        if (!internalBuses.isEmpty() && !boundaryBuses.isEmpty() && !externalBuses.isEmpty()) {
-            calculateEquivalent();
-        }
-    }
-
-    private AdmittanceEquationSystem createEquationSystem(LfNetwork lfNetwork, WardEquivalentType wardEquivalentType) {
-        // Create the equation system based on the Ward equivalent type
-        if (wardEquivalentType == WardEquivalentType.STANDARD) {
-            return AdmittanceEquationSystem.create(lfNetwork, new VariableSet<>());
-        } else {
-            throw new IllegalStateException("Unknown Ward equivalent type: " + wardEquivalentType);
-        }
-    }
-
-    private void calculateEquivalent() {
-        // Partition the network in 3 subsets: internal, boundary and external
+        // Split the admittance matrix in subsets: internal, boundary and external
         // ┌    ┐     ┌                   ┐   ┌    ┐
         // │ Ii │     │ Yii    Yib     0  │   │ Vi │
         // │ Ib │  =  │ Ybi    Ybb    Ybe │ * │ Vb │
@@ -93,11 +88,11 @@ public class WardEquivalent {
         // └    ┘     └                   ┘   └    ┘
 
         // Get sub admittance matrices using selectors
-        Matrix boundaryRowsSelector = getRowSelectorMatrix(boundaryBuses);
-        Matrix externalRowsSelector = getRowSelectorMatrix(externalBuses);
-        Matrix internalColsSelector = getColSelectorMatrix(internalBuses);
-        Matrix boundaryColsSelector = getColSelectorMatrix(boundaryBuses);
-        Matrix externalColsSelector = getColSelectorMatrix(externalBuses);
+        Matrix boundaryRowsSelector = getRowSelectorMatrix(zones.getBoundaryBuses(), yEquationSystem, matrixFactory);
+        Matrix externalRowsSelector = getRowSelectorMatrix(zones.getExternalBuses(), yEquationSystem, matrixFactory);
+        Matrix internalColsSelector = getColSelectorMatrix(zones.getInternalBuses(), yEquationSystem, matrixFactory);
+        Matrix boundaryColsSelector = getColSelectorMatrix(zones.getBoundaryBuses(), yEquationSystem, matrixFactory);
+        Matrix externalColsSelector = getColSelectorMatrix(zones.getExternalBuses(), yEquationSystem, matrixFactory);
 
         Matrix ybi = boundaryRowsSelector.times(yMatrix).times(internalColsSelector);
         Matrix ybb = boundaryRowsSelector.times(yMatrix).times(boundaryColsSelector);
@@ -106,9 +101,9 @@ public class WardEquivalent {
         Matrix yee = externalRowsSelector.times(yMatrix).times(externalColsSelector);
 
         // Get bus voltage vectors
-        Matrix vi = getVoltageVector(internalBuses);
-        Matrix vb = getVoltageVector(boundaryBuses);
-        Matrix ve = getVoltageVector(externalBuses);
+        Matrix vi = getVoltageVector(zones.getInternalBuses(), matrixFactory);
+        Matrix vb = getVoltageVector(zones.getBoundaryBuses(), matrixFactory);
+        Matrix ve = getVoltageVector(zones.getExternalBuses(), matrixFactory);
 
         // Retrieve current nodal injection vectors
         //   Ib = Ybi * Vi + Ybb * Vb + Ybe * Ve
@@ -129,42 +124,58 @@ public class WardEquivalent {
         //   Ybb(i) contains the branch admittances between boundary buses and internal buses (tie lines)
         //   Ybb(b+e) contains the branch admittances between boundary buses and other boundary or external buses
         // the distinction is important since the former is kept while the latter is reduced
-        DenseMatrix yeeInv = getIdentityMatrix(2 * externalBuses.size()).toDense();
+        DenseMatrix yeeInv = getIdentityMatrix(2 * zones.getExternalBuses().size(), matrixFactory).toDense();
         try (LUDecomposition lu = yee.decomposeLU()) {
             lu.solve(yeeInv);
         }
         DenseMatrix ieq = ib.add(ybe.times(yeeInv).times(ie, -1.0)).toDense();
-        DenseMatrix yeq = getYbbWithoutInternal(ybb).add(ybe.times(yeeInv).times(yeb, -1.0)).toDense();
+        Matrix ybbWithoutInternal = getYbbWithoutInternal(ybb, zones, yEquationSystem, matrixFactory);
+        DenseMatrix yeq = ybbWithoutInternal.add(ybe.times(yeeInv).times(yeb, -1.0)).toDense();
 
         // Calculate equivalents line, shunts, injections from the equivalent admittance and current injection matrices
-        calculateEquivalentShunts(yeq);
-        calculateEquivalentBranches(yeq);
-        calculateEquivalentInjections(ieq);
+        List<EquivalentBranch> equivalentBranches = new ArrayList<>();
+        List<EquivalentShunt> equivalentShunts = new ArrayList<>();
+        List<EquivalentInjection> equivalentInjections = new ArrayList<>();
+
+        calculateEquivalentBranches(yeq, zones.getBoundaryBuses(), equivalentBranches, equivalentShunts);
+        calculateEquivalentShunts(yeq, zones.getBoundaryBuses(), equivalentShunts);
+        calculateEquivalentInjections(ieq, zones.getBoundaryBuses(), equivalentInjections);
+
+        return new WardEquivalent(equivalentBranches, equivalentShunts, equivalentInjections);
     }
 
-    private Matrix getRowSelectorMatrix(List<LfBus> buses) {
+    private static AdmittanceEquationSystem createEquationSystem(LfNetwork lfNetwork, WardEquivalentType wardEquivalentType) {
+        // Create the equation system based on the Ward equivalent type
+        if (wardEquivalentType == WardEquivalentType.STANDARD) {
+            return AdmittanceEquationSystem.create(lfNetwork, new VariableSet<>());
+        } else {
+            throw new IllegalStateException("Unknown Ward equivalent type: " + wardEquivalentType);
+        }
+    }
+
+    private static Matrix getRowSelectorMatrix(List<LfBus> buses, AdmittanceEquationSystem yEquationSystem, MatrixFactory matrixFactory) {
         // Return a row selector matrix for the given buses
         List<Integer> busNums = buses.stream().map(LfBus::getNum).toList();
-        Matrix selector = matrixFactory.create(2 * busNums.size(), yMatrix.getColumnCount(), 2 * busNums.size());
-        List<Integer> eqColNums = getEqColNums(busNums);
+        Matrix selector = matrixFactory.create(2 * busNums.size(), yEquationSystem.getEquationSystem().getEquations().size(), 2 * busNums.size());
+        List<Integer> eqColNums = getEqColNums(busNums, yEquationSystem);
         for (int i = 0; i < eqColNums.size(); i++) {
             selector.set(i, eqColNums.get(i), 1.0);
         }
         return selector;
     }
 
-    private Matrix getColSelectorMatrix(List<LfBus> buses) {
+    private static Matrix getColSelectorMatrix(List<LfBus> buses, AdmittanceEquationSystem yEquationSystem, MatrixFactory matrixFactory) {
         // Return a column selector matrix for the given buses
         List<Integer> busNums = buses.stream().map(LfBus::getNum).toList();
-        Matrix selector = matrixFactory.create(yMatrix.getColumnCount(), 2 * busNums.size(), 2 * busNums.size());
-        List<Integer> eqColNums = getEqColNums(busNums);
+        Matrix selector = matrixFactory.create(yEquationSystem.getEquationSystem().getEquations().size(), 2 * busNums.size(), 2 * busNums.size());
+        List<Integer> eqColNums = getEqColNums(busNums, yEquationSystem);
         for (int j = 0; j < eqColNums.size(); j++) {
             selector.set(eqColNums.get(j), j, 1.0);
         }
         return selector;
     }
 
-    private List<Integer> getEqColNums(List<Integer> busNums) {
+    private static List<Integer> getEqColNums(List<Integer> busNums, AdmittanceEquationSystem yEquationSystem) {
         // Return the column numbers of equations associated with the given bus numbers
         return yEquationSystem.getEquationSystem().getEquations().stream()
             .filter(eq -> busNums.contains(eq.getElementNum()))
@@ -173,7 +184,7 @@ public class WardEquivalent {
             .toList();
     }
 
-    private Matrix getVoltageVector(List<LfBus> buses) {
+    private static Matrix getVoltageVector(List<LfBus> buses, MatrixFactory matrixFactory) {
         // Return a vector containing bus voltages real part and imaginary part
         Matrix voltageVector = matrixFactory.create(2 * buses.size(), 1, 2 * buses.size());
         for (int i = 0; i < buses.size(); i++) {
@@ -185,7 +196,7 @@ public class WardEquivalent {
         return voltageVector;
     }
 
-    private Matrix getIdentityMatrix(int size) {
+    private static Matrix getIdentityMatrix(int size, MatrixFactory matrixFactory) {
         // Return an identity matrix of given size
         Matrix identity = matrixFactory.create(size, size, size);
         for (int i = 0; i < size; i++) {
@@ -194,20 +205,20 @@ public class WardEquivalent {
         return identity;
     }
 
-    private Matrix getYbbWithoutInternal(Matrix ybb) {
+    private static Matrix getYbbWithoutInternal(Matrix ybb, ZoneDecomposition zones, AdmittanceEquationSystem yEquationSystem, MatrixFactory matrixFactory) {
         // Calculate Ybb(b+e) where Ybb = Ybb(i) + Ybb(b+e)
         // that is remove the influence of tie-lines onto the Ybb sub admittance matrix
         Matrix ybbWithoutInternal = ybb.copy(matrixFactory).toDense();
-        List<Integer> internalBusNums = internalBuses.stream()
+        List<Integer> internalBusNums = zones.getInternalBuses().stream()
             .map(LfBus::getNum)
             .toList();
-        for (int i = 0; i < boundaryBuses.size(); i++) {
+        for (int i = 0; i < zones.getBoundaryBuses().size(); i++) {
             // Total G and B including the influence of tie-lines
             double gi = ybb.toDense().get(2 * i, 2 * i);
             double bi = ybb.toDense().get(2 * i + 1, 2 * i);
 
             // Retrieve the boundary bus equation
-            LfBus boundaryBus = boundaryBuses.get(i);
+            LfBus boundaryBus = zones.getBoundaryBuses().get(i);
             Equation<AdmittanceVariableType, AdmittanceEquationType> equation = yEquationSystem
                 .getEquationSystem()
                 .getEquation(boundaryBus.getNum(), AdmittanceEquationType.BUS_ADM_IX)
@@ -243,7 +254,7 @@ public class WardEquivalent {
         return ybbWithoutInternal;
     }
 
-    private void calculateEquivalentBranches(DenseMatrix yeq) {
+    private static void calculateEquivalentBranches(DenseMatrix yeq, List<LfBus> boundaryBuses, List<EquivalentBranch> equivalentBranches, List<EquivalentShunt> equivalentShunts) {
         // Retrieve the equivalent branches between boundary buses from the mutual admittances of equivalent Y matrix
         double zb;
         for (int i = 0; i < boundaryBuses.size(); i++) {
@@ -274,7 +285,7 @@ public class WardEquivalent {
         }
     }
 
-    private void calculateEquivalentShunts(DenseMatrix yeq) {
+    private static void calculateEquivalentShunts(DenseMatrix yeq, List<LfBus> boundaryBuses, List<EquivalentShunt> equivalentShunts) {
         // Retrieve the equivalent shunts at boundary buses from the self and mutual admittances of equivalent Y matrix
         double zb;
         for (int j = 0; j < boundaryBuses.size(); j++) {
@@ -293,7 +304,7 @@ public class WardEquivalent {
         }
     }
 
-    private void calculateEquivalentInjections(DenseMatrix ieq) {
+    private static void calculateEquivalentInjections(DenseMatrix ieq, List<LfBus> boundaryBuses, List<EquivalentInjection> equivalentInjections) {
         // Retrieve the equivalent power injections at boundary buses from the equivalent I matrix
         for (int i = 0; i < boundaryBuses.size(); i++) {
             // S = P + j Q
