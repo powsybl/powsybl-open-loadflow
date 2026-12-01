@@ -69,7 +69,7 @@ class NonImpedantBranchDisablingTest {
         LfNetwork lfNetwork = LfNetwork.load(network, new LfNetworkLoaderImpl(), parameters.getNetworkParameters()).get(0);
 
         try (AcLoadFlowContext context = new AcLoadFlowContext(lfNetwork, parameters)) {
-            var engine = new AcloadFlowEngine(context);
+            var engine = new AcLoadFlowEngine(context);
             engine.run();
             assertEquals(8, context.getEquationSystem().getIndex().getSortedVariablesToFind().size());
             var l1 = lfNetwork.getBranchById("L1");
@@ -134,7 +134,7 @@ class NonImpedantBranchDisablingTest {
             LfNetwork largestNetwork = lfNetworks.getLargest().orElseThrow();
             largestNetwork.getBranchById("C1").setDisabled(true);
             try (AcLoadFlowContext context = new AcLoadFlowContext(largestNetwork, acLoadFlowParameters)) {
-                new AcloadFlowEngine(context).run();
+                new AcLoadFlowEngine(context).run();
             }
             // should be the same as with previous LF
             assertEquals(401.757, largestNetwork.getBranchById("L1").getP1().eval() * PerUnit.SB, LoadFlowAssert.DELTA_POWER);

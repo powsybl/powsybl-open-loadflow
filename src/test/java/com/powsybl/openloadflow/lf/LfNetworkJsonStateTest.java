@@ -16,9 +16,9 @@ import com.powsybl.loadflow.LoadFlowParameters;
 import com.powsybl.math.matrix.DenseMatrixFactory;
 import com.powsybl.openloadflow.OpenLoadFlowParameters;
 import com.powsybl.openloadflow.ac.AcLoadFlowContext;
+import com.powsybl.openloadflow.ac.AcLoadFlowEngine;
 import com.powsybl.openloadflow.ac.AcLoadFlowParameters;
 import com.powsybl.openloadflow.ac.AcLoadFlowResult;
-import com.powsybl.openloadflow.ac.AcloadFlowEngine;
 import com.powsybl.openloadflow.ac.solver.AcSolverStatus;
 import com.powsybl.openloadflow.graph.dtree.DTreeGraphConnectivityFactory;
 import com.powsybl.openloadflow.network.*;
@@ -409,7 +409,7 @@ class LfNetworkJsonStateTest {
 
     private static AcLoadFlowResult run(LfNetwork network, AcLoadFlowParameters acParameters) {
         try (var context = new AcLoadFlowContext(network, acParameters)) {
-            return new AcloadFlowEngine(context).run();
+            return new AcLoadFlowEngine(context).run();
         }
     }
 

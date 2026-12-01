@@ -38,11 +38,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
  */
 @ExtendWith(ServiceParameterResolver.class)
-class AcloadFlowReactiveLimitsTest {
+class AcLoadFlowReactiveLimitsTest {
 
     private final CommonTestConfig commonTestConfig;
 
-    AcloadFlowReactiveLimitsTest(CommonTestConfig commonTestConfig) {
+    AcLoadFlowReactiveLimitsTest(CommonTestConfig commonTestConfig) {
         this.commonTestConfig = commonTestConfig;
     }
 
