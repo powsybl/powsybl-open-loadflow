@@ -706,7 +706,7 @@ class AcLoadFlowPhaseShifterTest {
                 .setNetworkParameters(lfNetworkParameters)
                 .setMatrixFactory(commonTestConfig.matrixFactory());
         try (AcLoadFlowContext lfContext = new AcLoadFlowContext(lfNetwork, acParameters)) {
-            AcLoadFlowResult lfResult = new AcloadFlowEngine(lfContext)
+            AcLoadFlowResult lfResult = new AcLoadFlowEngine(lfContext)
                     .run();
             assertEquals(AcSolverStatus.CONVERGED, lfResult.getSolverStatus());
             LfBranch ps1 = lfNetwork.getBranchById("PS1");

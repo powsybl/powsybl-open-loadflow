@@ -48,7 +48,7 @@ class LfBranchDisconnectionTest {
         AcLoadFlowParameters acParameters = new AcLoadFlowParameters()
                 .setMatrixFactory(commonTestConfig.matrixFactory());
         try (var context = new AcLoadFlowContext(lfNetwork, acParameters)) {
-            AcLoadFlowResult result = new AcloadFlowEngine(context)
+            AcLoadFlowResult result = new AcLoadFlowEngine(context)
                     .run();
             assertEquals(AcSolverStatus.CONVERGED, result.getSolverStatus());
             assertEquals(3.02444, lfl1.getP1().eval(), DELTA);
@@ -57,7 +57,7 @@ class LfBranchDisconnectionTest {
             assertEquals(-1.37187, lfl1.getQ2().eval(), DELTA);
 
             lfl1.setConnectedSide1(false);
-            result = new AcloadFlowEngine(context)
+            result = new AcLoadFlowEngine(context)
                     .run();
             assertEquals(AcSolverStatus.CONVERGED, result.getSolverStatus());
             assertEquals(0, lfl1.getP1().eval(), 0);
@@ -66,7 +66,7 @@ class LfBranchDisconnectionTest {
             assertEquals(-0.5432, lfl1.getQ2().eval(), DELTA);
 
             lfl1.setConnectedSide1(true);
-            result = new AcloadFlowEngine(context)
+            result = new AcLoadFlowEngine(context)
                     .run();
             assertEquals(AcSolverStatus.CONVERGED, result.getSolverStatus());
             assertEquals(3.02444, lfl1.getP1().eval(), DELTA);
@@ -75,7 +75,7 @@ class LfBranchDisconnectionTest {
             assertEquals(-1.37187, lfl1.getQ2().eval(), DELTA);
 
             lfl1.setConnectedSide2(false);
-            result = new AcloadFlowEngine(context)
+            result = new AcLoadFlowEngine(context)
                     .run();
             assertEquals(AcSolverStatus.CONVERGED, result.getSolverStatus());
             assertEquals(1.752e-4, lfl1.getP1().eval(), DELTA);
@@ -84,7 +84,7 @@ class LfBranchDisconnectionTest {
             assertEquals(0, lfl1.getQ2().eval(), 0);
 
             lfl1.setConnectedSide2(true);
-            result = new AcloadFlowEngine(context)
+            result = new AcLoadFlowEngine(context)
                     .run();
             assertEquals(AcSolverStatus.CONVERGED, result.getSolverStatus());
             assertEquals(3.02444, lfl1.getP1().eval(), DELTA);
@@ -94,7 +94,7 @@ class LfBranchDisconnectionTest {
 
             lfl1.setConnectedSide1(false);
             lfl1.setConnectedSide2(false);
-            result = new AcloadFlowEngine(context)
+            result = new AcLoadFlowEngine(context)
                     .run();
             assertEquals(AcSolverStatus.CONVERGED, result.getSolverStatus());
             assertTrue(Double.isNaN(lfl1.getP1().eval()));
