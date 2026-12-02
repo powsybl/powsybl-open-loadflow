@@ -44,6 +44,10 @@ public class LfZeroImpedanceNetwork {
 
     private SpanningTreeAlgorithm.SpanningTree<LfBranch> spanningTree;
 
+    public LfZeroImpedanceNetwork(LfNetwork network, LoadFlowModel loadFlowModel, Graph<LfBus, LfBranch> graph) {
+        this(network, loadFlowModel, Objects.requireNonNull(network).getLimitScalingManager(), graph);
+    }
+
     public LfZeroImpedanceNetwork(LfNetwork network, LoadFlowModel loadFlowModel, LimitScalingManager limitScalingManager,
                                   Graph<LfBus, LfBranch> graph) {
         this.network = Objects.requireNonNull(network);
@@ -70,6 +74,10 @@ public class LfZeroImpedanceNetwork {
         Set<LfBus> sortedSet = new LinkedHashSet<>();
         connectedSet.stream().sorted(Comparator.comparing(LfBus::getId)).forEach(sortedSet::add);
         return sortedSet;
+    }
+
+    public static Set<LfZeroImpedanceNetwork> create(LfNetwork network, LoadFlowModel loadFlowModel) {
+        return create(network, loadFlowModel, Objects.requireNonNull(network).getLimitScalingManager());
     }
 
     public static Set<LfZeroImpedanceNetwork> create(LfNetwork network, LoadFlowModel loadFlowModel, LimitScalingManager limitScalingManager) {
