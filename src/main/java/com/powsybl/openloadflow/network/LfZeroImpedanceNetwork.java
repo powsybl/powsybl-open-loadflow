@@ -8,7 +8,6 @@
 package com.powsybl.openloadflow.network;
 
 import com.powsybl.iidm.network.LimitType;
-import com.powsybl.openloadflow.util.PerUnit;
 import org.jgrapht.Graph;
 import org.jgrapht.Graphs;
 import org.jgrapht.alg.connectivity.ConnectivityInspector;
@@ -133,7 +132,7 @@ public class LfZeroImpedanceNetwork {
     private static double getMinLoadingLimitSide(BiFunction<LimitType, LimitScalingManager, List<LfBranch.LfLimitsGroup>> limits, LfBus bus) {
         double min = getMinLoadingLimitGroup(limits.apply(LimitType.APPARENT_POWER, null));
         min = Math.min(min, activePowerToApparentPower(getMinLoadingLimitGroup(limits.apply(LimitType.ACTIVE_POWER, null))));
-        return Math.min(min, currentToApparentPower(getMinLoadingLimitGroup(limits.apply(LimitType.CURRENT, null)), bus.getNominalV()));
+        return Math.min(min, currentToApparentPower(getMinLoadingLimitGroup(limits.apply(LimitType.CURRENT, null))));
     }
 
     private static double getMinLoadingLimitGroup(List<LfBranch.LfLimitsGroup> limitsGroup) {
@@ -148,10 +147,9 @@ public class LfZeroImpedanceNetwork {
         return activePowerPu / ASSUMED_POWER_FACTOR;
     }
 
-    private static double currentToApparentPower(double currentLimitPu, double nominalV) {
-        double iAmps = currentLimitPu * PerUnit.ib(nominalV);
-        double sMva = SQRT_3 * nominalV * iAmps / 1000;
-        return sMva / PerUnit.SB;
+    private static double currentToApparentPower(double currentLimitPu) {
+        // At nominal voltage, the current limit per unit is equal to the apparent power limit per unit
+        return currentLimitPu;
     }
 
     @SuppressWarnings("unchecked")
@@ -253,6 +251,7 @@ public class LfZeroImpedanceNetwork {
         Graphs.addGraph(mergedGraph, zn1.getGraph());
         Graphs.addGraph(mergedGraph, zn2.getGraph());
         mergedGraph.addEdge(enabledBranch.getBus1(), enabledBranch.getBus2(), enabledBranch);
+        mergedGraph.setEdgeWeight(enabledBranch, computeZeroImpedanceWeight(enabledBranch));
         zeroImpedanceNetworks.remove(zn1);
         zeroImpedanceNetworks.remove(zn2);
         LfZeroImpedanceNetwork mergedZn = new LfZeroImpedanceNetwork(network, loadFlowModel, mergedGraph);

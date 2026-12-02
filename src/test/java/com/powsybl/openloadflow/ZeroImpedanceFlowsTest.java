@@ -188,9 +188,9 @@ class ZeroImpedanceFlowsTest extends AbstractLoadFlowNetworkFactory {
         Line l34 = network.getLine("l34");
         assertNotNull(l34);
         Line l35 = network.getLine("l35");
-        assertNotNull(l34);
+        assertNotNull(l35);
         Line l45 = network.getLine("l45");
-        assertNotNull(l34);
+        assertNotNull(l45);
 
         parametersExt.setSlackBusId("b1_vl_0")
                 .setSlackBusSelectionMode(SlackBusSelectionMode.NAME)
@@ -247,7 +247,8 @@ class ZeroImpedanceFlowsTest extends AbstractLoadFlowNetworkFactory {
 
         // only loadingLimits > 0.0 are considered
         setDefaultLoadingLimit(l45, TwoSides.ONE, LimitType.APPARENT_POWER, 0.0);
-        loadFlowRunner.run(network, parameters);
+        result = loadFlowRunner.run(network, parameters);
+        assertTrue(result.isFullyConverged());
         assertLineZeroImpedanceHasZeroFlow(l45);
     }
 
