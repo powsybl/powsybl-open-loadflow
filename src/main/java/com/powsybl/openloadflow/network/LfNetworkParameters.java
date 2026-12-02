@@ -164,6 +164,8 @@ public class LfNetworkParameters {
 
     private ReferenceBusSelector referenceBusSelector = ReferenceBusSelector.DEFAULT_SELECTOR;
 
+    private LimitScalingManager limitScalingManager;
+
     private List<String> voltageTargetPriorities = VOLTAGE_CONTROL_PRIORITIES_DEFAULT_VALUE;
 
     private FictitiousGeneratorVoltageControlCheckMode fictitiousGeneratorVoltageControlCheckMode = FictitiousGeneratorVoltageControlCheckMode.FORCED;
@@ -228,6 +230,7 @@ public class LfNetworkParameters {
         this.useLoadModel = other.useLoadModel;
         this.simulateAutomationSystems = other.simulateAutomationSystems;
         this.referenceBusSelector = other.referenceBusSelector;
+        this.limitScalingManager = other.limitScalingManager;
         this.voltageTargetPriorities = new ArrayList<>(other.voltageTargetPriorities);
         this.fictitiousGeneratorVoltageControlCheckMode = other.fictitiousGeneratorVoltageControlCheckMode;
         this.areaInterchangeControl = other.areaInterchangeControl;
@@ -592,6 +595,18 @@ public class LfNetworkParameters {
 
     public LfNetworkParameters setReferenceBusSelector(ReferenceBusSelector referenceBusSelector) {
         this.referenceBusSelector = referenceBusSelector;
+        return this;
+    }
+
+    /**
+     * Limit scalings to apply when building branch limits. May be {@code null} (no scaling).
+     */
+    public LimitScalingManager getLimitScalingManager() {
+        return limitScalingManager;
+    }
+
+    public LfNetworkParameters setLimitScalingManager(LimitScalingManager limitScalingManager) {
+        this.limitScalingManager = limitScalingManager;
         return this;
     }
 

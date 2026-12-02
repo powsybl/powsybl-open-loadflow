@@ -33,13 +33,22 @@ public class LfZeroImpedanceNetwork {
 
     private final LoadFlowModel loadFlowModel;
 
+    /**
+     * Used to get the (possibly scaled) branch limits that weight the spanning tree edges. It must be the same
+     * as the one used later to check limit violations, as branch limits are cached at first access.
+     * May be {@code null} (no scaling).
+     */
+    private final LimitScalingManager limitScalingManager;
+
     private final Graph<LfBus, LfBranch> graph;
 
     private SpanningTreeAlgorithm.SpanningTree<LfBranch> spanningTree;
 
-    public LfZeroImpedanceNetwork(LfNetwork network, LoadFlowModel loadFlowModel, Graph<LfBus, LfBranch> graph) {
+    public LfZeroImpedanceNetwork(LfNetwork network, LoadFlowModel loadFlowModel, LimitScalingManager limitScalingManager,
+                                  Graph<LfBus, LfBranch> graph) {
         this.network = Objects.requireNonNull(network);
         this.loadFlowModel = Objects.requireNonNull(loadFlowModel);
+        this.limitScalingManager = limitScalingManager;
         this.graph = Objects.requireNonNull(graph);
         for (LfBus bus : graph.vertexSet()) {
             bus.setZeroImpedanceNetwork(loadFlowModel, this);
@@ -63,19 +72,20 @@ public class LfZeroImpedanceNetwork {
         return sortedSet;
     }
 
-    public static Set<LfZeroImpedanceNetwork> create(LfNetwork network, LoadFlowModel loadFlowModel) {
+    public static Set<LfZeroImpedanceNetwork> create(LfNetwork network, LoadFlowModel loadFlowModel, LimitScalingManager limitScalingManager) {
         Objects.requireNonNull(network);
         Set<LfZeroImpedanceNetwork> zeroImpedanceNetworks = new LinkedHashSet<>();
-        var graph = createZeroImpedanceSubGraph(network, loadFlowModel);
+        var graph = createZeroImpedanceSubGraph(network, loadFlowModel, limitScalingManager);
         List<Set<LfBus>> connectedSets = new ConnectivityInspector<>(graph).connectedSets();
         for (Set<LfBus> connectedSet : connectedSets) {
             var subGraph = createSubgraph(graph, connectedSet);
-            zeroImpedanceNetworks.add(new LfZeroImpedanceNetwork(network, loadFlowModel, subGraph));
+            zeroImpedanceNetworks.add(new LfZeroImpedanceNetwork(network, loadFlowModel, limitScalingManager, subGraph));
         }
         return zeroImpedanceNetworks;
     }
 
-    private static Graph<LfBus, LfBranch> createZeroImpedanceSubGraph(LfNetwork network, LoadFlowModel loadFlowModel) {
+    private static Graph<LfBus, LfBranch> createZeroImpedanceSubGraph(LfNetwork network, LoadFlowModel loadFlowModel,
+                                                                      LimitScalingManager limitScalingManager) {
         Graph<LfBus, LfBranch> subGraph = new WeightedPseudograph<>(LfBranch.class);
         for (LfBranch branch : network.getBranches()) {
             LfBus bus1 = branch.getBus1();
@@ -90,7 +100,7 @@ public class LfZeroImpedanceNetwork {
                 }
                 if (!branch.isDisabled()) {
                     subGraph.addEdge(bus1, bus2, branch);
-                    subGraph.setEdgeWeight(branch, computeZeroImpedanceWeight(branch));
+                    subGraph.setEdgeWeight(branch, computeZeroImpedanceWeight(branch, limitScalingManager));
                 }
             }
         }
@@ -103,6 +113,10 @@ public class LfZeroImpedanceNetwork {
 
     public LoadFlowModel getLoadFlowModel() {
         return loadFlowModel;
+    }
+
+    public LimitScalingManager getLimitScalingManager() {
+        return limitScalingManager;
     }
 
     public Graph<LfBus, LfBranch> getGraph() {
@@ -121,19 +135,20 @@ public class LfZeroImpedanceNetwork {
         }
     }
 
-    private static double computeZeroImpedanceWeight(LfBranch branch) {
-        return getMinLoadingLimit(branch);
+    private static double computeZeroImpedanceWeight(LfBranch branch, LimitScalingManager limitScalingManager) {
+        return getMinLoadingLimit(branch, limitScalingManager);
     }
 
-    private static double getMinLoadingLimit(LfBranch branch) {
-        return Math.min(getMinLoadingLimitSide(branch::getLimits1, branch.getBus1()),
-                getMinLoadingLimitSide(branch::getLimits2, branch.getBus2()));
+    private static double getMinLoadingLimit(LfBranch branch, LimitScalingManager limitScalingManager) {
+        return Math.min(getMinLoadingLimitSide(branch::getLimits1, branch.getBus1(), limitScalingManager),
+                getMinLoadingLimitSide(branch::getLimits2, branch.getBus2(), limitScalingManager));
     }
 
-    private static double getMinLoadingLimitSide(BiFunction<LimitType, LimitScalingManager, List<LfBranch.LfLimitsGroup>> limits, LfBus bus) {
-        double min = getMinLoadingLimitGroup(limits.apply(LimitType.APPARENT_POWER, null));
-        min = Math.min(min, activePowerToApparentPower(getMinLoadingLimitGroup(limits.apply(LimitType.ACTIVE_POWER, null))));
-        return Math.min(min, currentToApparentPower(getMinLoadingLimitGroup(limits.apply(LimitType.CURRENT, null)), bus.getNominalV()));
+    private static double getMinLoadingLimitSide(BiFunction<LimitType, LimitScalingManager, List<LfBranch.LfLimitsGroup>> limits, LfBus bus,
+                                                 LimitScalingManager limitScalingManager) {
+        double min = getMinLoadingLimitGroup(limits.apply(LimitType.APPARENT_POWER, limitScalingManager));
+        min = Math.min(min, activePowerToApparentPower(getMinLoadingLimitGroup(limits.apply(LimitType.ACTIVE_POWER, limitScalingManager))));
+        return Math.min(min, currentToApparentPower(getMinLoadingLimitGroup(limits.apply(LimitType.CURRENT, limitScalingManager)), bus.getNominalV()));
     }
 
     private static double getMinLoadingLimitGroup(List<LfBranch.LfLimitsGroup> limitsGroup) {
@@ -225,7 +240,7 @@ public class LfZeroImpedanceNetwork {
             List<LfZeroImpedanceNetwork> splitZns = new ArrayList<>(2);
             for (Set<LfBus> connectedSet : connectedSets) {
                 var subGraph = createSubgraph(graph, connectedSet);
-                splitZns.add(new LfZeroImpedanceNetwork(network, loadFlowModel, subGraph));
+                splitZns.add(new LfZeroImpedanceNetwork(network, loadFlowModel, limitScalingManager, subGraph));
             }
             zeroImpedanceNetworks.addAll(splitZns);
 
@@ -248,6 +263,7 @@ public class LfZeroImpedanceNetwork {
         Objects.requireNonNull(enabledBranch);
         LfNetwork network = zn1.getNetwork();
         LoadFlowModel loadFlowModel = zn1.getLoadFlowModel();
+        LimitScalingManager limitScalingManager = zn1.getLimitScalingManager();
         Set<LfZeroImpedanceNetwork> zeroImpedanceNetworks = network.getZeroImpedanceNetworks(loadFlowModel);
         Graph<LfBus, LfBranch> mergedGraph = new WeightedPseudograph<>(LfBranch.class);
         Graphs.addGraph(mergedGraph, zn1.getGraph());
@@ -255,7 +271,7 @@ public class LfZeroImpedanceNetwork {
         mergedGraph.addEdge(enabledBranch.getBus1(), enabledBranch.getBus2(), enabledBranch);
         zeroImpedanceNetworks.remove(zn1);
         zeroImpedanceNetworks.remove(zn2);
-        LfZeroImpedanceNetwork mergedZn = new LfZeroImpedanceNetwork(network, loadFlowModel, mergedGraph);
+        LfZeroImpedanceNetwork mergedZn = new LfZeroImpedanceNetwork(network, loadFlowModel, limitScalingManager, mergedGraph);
         zeroImpedanceNetworks.add(mergedZn);
 
         for (LfNetworkListener listener : network.getListeners()) {
@@ -265,7 +281,7 @@ public class LfZeroImpedanceNetwork {
 
     public void addBranch(LfBranch branch) {
         graph.addEdge(branch.getBus1(), branch.getBus2(), branch);
-        graph.setEdgeWeight(branch, computeZeroImpedanceWeight(branch));
+        graph.setEdgeWeight(branch, computeZeroImpedanceWeight(branch, limitScalingManager));
     }
 
     @Override

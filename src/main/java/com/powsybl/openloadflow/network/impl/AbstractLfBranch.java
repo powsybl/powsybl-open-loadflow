@@ -7,6 +7,7 @@
  */
 package com.powsybl.openloadflow.network.impl;
 
+import com.powsybl.commons.PowsyblException;
 import com.powsybl.iidm.network.*;
 import com.powsybl.openloadflow.network.*;
 import com.powsybl.openloadflow.util.Evaluable;
@@ -39,6 +40,14 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
     private List<LfLimitsGroup> activePowerLimits2;
 
     private List<LfLimitsGroup> apparentPowerLimits2;
+
+    /**
+     * Limit scaling manager used to create the cached limits. All cached limits must have been created with the same
+     * (or an equivalent) manager, otherwise limits returned to callers would silently ignore their limit scalings.
+     */
+    private LimitScalingManager cachedLimitsScalingManager;
+
+    private boolean limitsCached = false;
 
     protected final PiModel piModel;
 
@@ -208,7 +217,18 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
         return limitScalings;
     }
 
+    private void checkCachedLimitsScalingManager(LimitScalingManager limitScalingManager) {
+        if (!limitsCached) {
+            cachedLimitsScalingManager = limitScalingManager;
+            limitsCached = true;
+        } else if (!LimitScalingManager.isEquivalent(cachedLimitsScalingManager, limitScalingManager)) {
+            throw new PowsyblException("Limits of branch '" + getId()
+                    + "' have already been created with a different limit scaling manager");
+        }
+    }
+
     public <T extends LoadingLimits> List<LfLimitsGroup> getLimits1(LimitType type, Supplier<Map<String, T>> loadingLimitsSupplier, LimitScalingManager limitScalingManager) {
+        checkCachedLimitsScalingManager(limitScalingManager);
         List<LfLimitsGroup> limits = getLimits1(type);
         if (limits == null) {
             limits = createLimits(loadingLimitsSupplier, limitScalingManager, TwoSides.ONE);
@@ -242,6 +262,7 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
     }
 
     public <T extends LoadingLimits> List<LfLimitsGroup> getLimits2(LimitType type, Supplier<Map<String, T>> loadingLimitsSupplier, LimitScalingManager limitScalingManager) {
+        checkCachedLimitsScalingManager(limitScalingManager);
         var limits = getLimits2(type);
         if (limits == null) {
             limits = createLimits(loadingLimitsSupplier, limitScalingManager, TwoSides.TWO);

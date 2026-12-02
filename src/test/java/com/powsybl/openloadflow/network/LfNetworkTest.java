@@ -308,6 +308,30 @@ class LfNetworkTest extends AbstractSerDeTest {
     }
 
     @Test
+    void testCachedLimitsScalingManagerCheck() {
+        Network network = EurostagFactory.fix(EurostagTutorialExample1Factory.createWithFixedCurrentLimits());
+        List<LfNetwork> lfNetworks = Networks.load(network, new FirstSlackBusSelector());
+        LfBranch lfBranch = lfNetworks.get(0).getBranchById("NHV1_NHV2_1");
+
+        // limits are cached with no scaling: null and empty managers are equivalent
+        assertFalse(lfBranch.getLimits1(LimitType.CURRENT, null).isEmpty());
+        assertDoesNotThrow(() -> lfBranch.getLimits2(LimitType.CURRENT, new LimitScalingManager()));
+
+        // a different manager is rejected, as it would be silently ignored by the cache
+        LimitScalingManager limitScalingManager = new LimitScalingManager();
+        limitScalingManager.addTerminalLimitScaling(new LimitScalingManager.TerminalLimitScaling(Range.of(0., Double.MAX_VALUE), true, null, 0.5));
+        PowsyblException e = assertThrows(PowsyblException.class, () -> lfBranch.getLimits1(LimitType.CURRENT, limitScalingManager));
+        assertEquals("Limits of branch 'NHV1_NHV2_1' have already been created with a different limit scaling manager", e.getMessage());
+
+        // an equivalent manager (distinct instance with same scalings) is accepted
+        LfBranch lfBranch2 = lfNetworks.get(0).getBranchById("NHV1_NHV2_2");
+        LimitScalingManager limitScalingManagerCopy = new LimitScalingManager();
+        limitScalingManagerCopy.addTerminalLimitScaling(new LimitScalingManager.TerminalLimitScaling(Range.of(0., Double.MAX_VALUE), true, null, 0.5));
+        lfBranch2.getLimits1(LimitType.CURRENT, limitScalingManager);
+        assertDoesNotThrow(() -> lfBranch2.getLimits1(LimitType.ACTIVE_POWER, limitScalingManagerCopy));
+    }
+
+    @Test
     void testNoLimitScalingsApplies() {
         Network network = EurostagFactory.fix(EurostagTutorialExample1Factory.createWithFixedCurrentLimits());
         // NHV1_NHV2_1 : side 1 PATL 500, side 2 PATL 1100, 1200 for 600s and 1500 for 60s then above 0s
