@@ -698,6 +698,87 @@ public class ConnectedComponentNetworkFactory extends AbstractLoadFlowNetworkFac
         return network;
     }
 
+    /**
+     * Two unconnected meshed components. The first one has one more bus so that it is always the main component.
+     * Every line can be lost without breaking the connectivity of its component, and each component has two
+     * generators so that injection sensitivities are not all zero with a distributed slack.
+     * <pre>
+     * b1 (d1) ---------+--------- b7 (g7, d7)
+     * |                |           |
+     * b2 (g2) ------- b3 (d3) -----+
+     *
+     * b5 (d5) ------- b4 (g4, d4)
+     * |                |
+     * b6 (g6) ---------+
+     * </pre>
+     *
+     * @return network
+     */
+    public static Network createTwoUnconnectedCcWithMainComponent() {
+        return createTwoUnconnectedCcWithMainComponent(true, true);
+    }
+
+    /**
+     * Only the main component of {@link #createTwoUnconnectedCcWithMainComponent()}, to compute reference values.
+     */
+    public static Network createMainComponentOfTwoUnconnectedCc() {
+        return createTwoUnconnectedCcWithMainComponent(true, false);
+    }
+
+    /**
+     * Only the second component of {@link #createTwoUnconnectedCcWithMainComponent()}, to compute reference values.
+     */
+    public static Network createSecondComponentOfTwoUnconnectedCc() {
+        return createTwoUnconnectedCcWithMainComponent(false, true);
+    }
+
+    private static Network createTwoUnconnectedCcWithMainComponent(boolean withMainComponent, boolean withSecondComponent) {
+        Network network = Network.create("test", "code");
+        if (withMainComponent) {
+            Bus b1 = createBus(network, "b1");
+            Bus b2 = createBus(network, "b2");
+            Bus b3 = createBus(network, "b3");
+            Bus b7 = createBus(network, "b7");
+            createLine(network, b1, b2, "l12", 0.1f);
+            createLine(network, b1, b3, "l13", 0.1f);
+            createLine(network, b2, b3, "l23", 0.1f);
+            createLine(network, b1, b7, "l17", 0.1f);
+            createLine(network, b3, b7, "l37", 0.1f);
+            createGenerator(b2, "g2", 3);
+            createGenerator(b7, "g7", 1);
+            createLoad(b1, "d1", 1);
+            createLoad(b3, "d3", 1);
+            createLoad(b7, "d7", 2);
+        }
+        if (withSecondComponent) {
+            Bus b4 = createBus(network, "b4");
+            Bus b5 = createBus(network, "b5");
+            Bus b6 = createBus(network, "b6");
+            createLine(network, b4, b5, "l45", 0.1f);
+            createLine(network, b4, b6, "l46", 0.1f);
+            createLine(network, b5, b6, "l56", 0.1f);
+            createGenerator(b6, "g6", 2);
+            createGenerator(b4, "g4", 1);
+            createLoad(b4, "d4", 1);
+            createLoad(b5, "d5", 2);
+        }
+        return network;
+    }
+
+    /**
+     * Adds to a network a small component, not connected to the rest of the network: two buses linked by two parallel
+     * lines, a generator and a load. Ids are prefixed: buses {prefix}b1 and {prefix}b2, lines {prefix}l12 and
+     * {prefix}l12Bis, generator {prefix}g1 and load {prefix}d2.
+     */
+    public static void addIsolatedComponent(Network network, String prefix) {
+        Bus b1 = createBus(network, prefix + "b1");
+        Bus b2 = createBus(network, prefix + "b2");
+        createLine(network, b1, b2, prefix + "l12", 0.1f);
+        createLine(network, b1, b2, prefix + "l12Bis", 0.1f);
+        createGenerator(b1, prefix + "g1", 1);
+        createLoad(b2, prefix + "d2", 1);
+    }
+
     public static Network createSubComp() {
         Network network = Network.create("test", "code");
         Bus b1 = createBus(network, "b1");

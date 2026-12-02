@@ -80,8 +80,14 @@ public class LfNetworkChange {
         return lfOperatorStrategy != null ? lfOperatorStrategy.getIndexedOperatorStrategy().value().getId() : null;
     }
 
+    /**
+     * A network change has an impact on the LfNetwork if its contingency has one, or if its operator strategy has at
+     * least one action on an element of the LfNetwork: with several components, all the actions of an operator
+     * strategy may be in another component.
+     */
     public boolean hasImpact() {
-        return lfContingency != null || lfOperatorStrategy != null;
+        return lfContingency != null
+                || lfOperatorStrategy != null && lfOperatorStrategy.getActions().stream().anyMatch(LfAction::isValid);
     }
 
     public DisabledNetwork getDisabledNetwork() {

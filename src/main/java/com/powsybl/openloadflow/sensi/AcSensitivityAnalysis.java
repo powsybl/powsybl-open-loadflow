@@ -922,6 +922,9 @@ public class AcSensitivityAnalysis extends AbstractSensitivityAnalysis<AcVariabl
 
                 NetworkState networkState = NetworkState.save(lfNetwork);
 
+                // Always restart from base case voltages for preventive operator strategy and contingency simulation
+                context.getParameters().setVoltageInitializer(new PreviousValueVoltageInitializer());
+
                 if (parameters.getOperatorStrategiesCalculationMode() != SensitivityOperatorStrategiesCalculationMode.NONE) {
                     List<Indexed<OperatorStrategy>> preContingencyOperatorStrategies = operatorStrategiesByContingencyId.getOrDefault(null, Collections.emptyList());
                     if (!preContingencyOperatorStrategies.isEmpty()) {
@@ -934,9 +937,6 @@ public class AcSensitivityAnalysis extends AbstractSensitivityAnalysis<AcVariabl
                         }
                     }
                 }
-
-                // we always restart from base case voltages for contingency simulation
-                context.getParameters().setVoltageInitializer(new PreviousValueVoltageInitializer());
 
                 propagatedContingencies.forEach(propagatedContingency -> {
                     if (Thread.currentThread().isInterrupted()) {
@@ -1041,7 +1041,12 @@ public class AcSensitivityAnalysis extends AbstractSensitivityAnalysis<AcVariabl
             // we need to force the state vector to be re-initialized from base case network state
             AcStateVectorUtil.initStateVector(lfNetwork, context.getEquationSystem(), context.getParameters().getVoltageInitializer());
 
-            List<LfSensitivityFactor<AcVariableType, AcEquationType>> noImpactFactors = validFactorHolder.getFactorsForContingency(lfNetworkChange.getContingencyId());
+            // null contingency means we are in the case of a preventive operator strategy with no impact
+            // Fall back to factros for base network
+            String contingencyId = lfNetworkChange.getContingencyId();
+            List<LfSensitivityFactor<AcVariableType, AcEquationType>> noImpactFactors = contingencyId != null
+                    ? validFactorHolder.getFactorsForContingency(contingencyId)
+                    : validFactorHolder.getFactorsForBaseNetwork();
             noImpactFactors.forEach(lfFactor -> {
                 lfFactor.setSensitivityValuePredefinedResult(null);
                 lfFactor.setFunctionPredefinedResult(null);
@@ -1050,8 +1055,8 @@ public class AcSensitivityAnalysis extends AbstractSensitivityAnalysis<AcVariabl
             setPredefinedResults(noImpactFactors, new DisabledNetwork(), null);
             setFunctionReferences(noImpactFactors);
 
-            calculateSensitivityValues(validFactorHolder.getFactorsForContingency(lfNetworkChange.getContingencyId()),
-                    factorGroups, factorsStates, lfNetworkChange.getContingencyIndex(), lfNetworkChange.getOperatorStrategyIndex(), resultWriter);
+            calculateSensitivityValues(noImpactFactors, factorGroups, factorsStates,
+                    lfNetworkChange.getContingencyIndex(), lfNetworkChange.getOperatorStrategyIndex(), resultWriter);
             resultWriter.writeStateStatus(lfNetworkChange.getContingencyIndex(), lfNetworkChange.getOperatorStrategyIndex(),
                     lfNetwork.getNumCC(), lfNetwork.getSynchronousNetworks().getFirst().getNumSC(), LoadFlowResult.ComponentResult.Status.NO_CALCULATION, "");
         }

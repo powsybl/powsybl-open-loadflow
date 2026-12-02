@@ -341,7 +341,8 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
             engine.toPostContingencyAndOperatorStrategyStates(newFactorStates);
             calculateSensitivityValues(factors, newFactorStates, newFlowStates, contingency, operatorStrategy, resultWriter, disabledNetwork);
             // write contingency status
-            var status = contingency.hasNoImpact() ? LoadFlowResult.ComponentResult.Status.NO_CALCULATION : LoadFlowResult.ComponentResult.Status.CONVERGED;
+            // the state has an impact if its contingency has one or if its operator strategy has an action in this component
+            var status = contingency.hasNoImpact() && actions.isEmpty() ? LoadFlowResult.ComponentResult.Status.NO_CALCULATION : LoadFlowResult.ComponentResult.Status.CONVERGED;
             resultWriter.writeStateStatus(contingencyIndex, operatorStrategyIndex, lfNetwork.getNumCC(),
                     lfNetwork.getSynchronousNetworks().getFirst().getNumSC(), status, "");
         } else {
@@ -352,10 +353,12 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
             List<ParticipatingElement> newParticipatingElements = participatingElements;
             boolean participatingElementsChanged = false;
             boolean rhsChangedAfterGlskRescaling = false;
-            var status = LoadFlowResult.ComponentResult.Status.CONVERGED;
+            // the state has an impact if its contingency has one or if its operator strategy has an action in this component
+            boolean hasImpact = !actions.isEmpty() || contingency == null && operatorStrategy == null;
             if (contingency != null) {
                 LfContingency lfContingency = contingency.toLfContingency(lfNetwork).orElse(null);
                 if (lfContingency != null) {
+                    hasImpact = true;
                     lfContingency.apply(lfParameters.getBalanceType());
                     if (isDistributedSlackOnGenerators(lfParameters) && !contingency.getGeneratorIdsToLose().isEmpty()) {
                         // deep copy of participatingElements, removing the participating LfGeneratorImpl whose targetP has been set to 0
@@ -374,11 +377,10 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
                         Set<LfBus> impactedBuses = lfContingency.getLoadAndGeneratorBuses();
                         rhsChangedAfterGlskRescaling = rescaleGlsk(factorGroups, impactedBuses);
                     }
-                } else {
-                    status = LoadFlowResult.ComponentResult.Status.NO_CALCULATION;
                 }
             }
             // write contingency status
+            var status = hasImpact ? LoadFlowResult.ComponentResult.Status.CONVERGED : LoadFlowResult.ComponentResult.Status.NO_CALCULATION;
             resultWriter.writeStateStatus(contingencyIndex, operatorStrategyIndex, lfNetwork.getNumCC(),
                     lfNetwork.getSynchronousNetworks().getFirst().getNumSC(), status, "");
 
