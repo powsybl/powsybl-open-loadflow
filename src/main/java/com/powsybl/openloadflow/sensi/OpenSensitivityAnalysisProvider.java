@@ -7,9 +7,6 @@
  */
 package com.powsybl.openloadflow.sensi;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.ObjectWriter;
 import com.google.auto.service.AutoService;
 import com.powsybl.action.Action;
 import com.powsybl.action.ActionList;
@@ -18,6 +15,7 @@ import com.powsybl.commons.PowsyblException;
 import com.powsybl.commons.config.PlatformConfig;
 import com.powsybl.commons.extensions.Extension;
 import com.powsybl.commons.extensions.ExtensionJsonSerializer;
+import com.powsybl.commons.json.JsonUtil;
 import com.powsybl.commons.report.ReportNode;
 import com.powsybl.computation.CompletableFutureTask;
 import com.powsybl.computation.ComputationManager;
@@ -49,6 +47,9 @@ import com.powsybl.sensitivity.*;
 import com.powsybl.sensitivity.json.SensitivityJsonModule;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectWriter;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -130,12 +131,13 @@ public class OpenSensitivityAnalysisProvider implements SensitivityAnalysisProvi
         return OpenSensitivityAnalysisParameters.SPECIFIC_PARAMETERS_NAMES;
     }
 
-    private static ObjectMapper createObjectMapper() {
-        return new ObjectMapper()
-                .registerModule(new ContingencyJsonModule())
-                .registerModule(new ActionJsonModule())
-                .registerModule(new LoadFlowParametersJsonModule())
-                .registerModule(new SensitivityJsonModule());
+    private static JsonMapper createObjectMapper() {
+        return JsonUtil.createJsonMapperBuilder()
+            .addModule(new ContingencyJsonModule())
+            .addModule(new ActionJsonModule())
+            .addModule(new LoadFlowParametersJsonModule())
+            .addModule(new SensitivityJsonModule())
+            .build();
     }
 
     Void runSync(Network network,
@@ -301,7 +303,7 @@ public class OpenSensitivityAnalysisProvider implements SensitivityAnalysisProvi
 
         Network network = NetworkSerDe.read(debugDir.resolve("network-" + dateStr + ".xiidm"));
 
-        ObjectMapper objectMapper = createObjectMapper();
+        JsonMapper objectMapper = createObjectMapper();
         List<SensitivityFactor> factors;
         List<Contingency> contingencies;
         List<Action> actions;

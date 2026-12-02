@@ -7,8 +7,6 @@
  */
 package com.powsybl.openloadflow.sa.extensions;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.ObjectWriter;
 import com.powsybl.commons.json.JsonUtil;
 import com.powsybl.commons.test.AbstractSerDeTest;
 import com.powsybl.contingency.BranchContingency;
@@ -19,6 +17,8 @@ import com.powsybl.loadflow.LoadFlowParameters;
 import com.powsybl.openloadflow.OpenLoadFlowParameters;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectWriter;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -113,11 +113,11 @@ class OpenSecurityAnalysisExtensionsTest extends AbstractSerDeTest {
         Objects.requireNonNull(jsonFile);
 
         try (InputStream is = Files.newInputStream(jsonFile)) {
-            ObjectMapper objectMapper = JsonUtil.createObjectMapper();
-            ContingencyJsonModule module = new ContingencyJsonModule();
-            objectMapper.registerModule(module);
+            JsonMapper jsonMapper = JsonUtil.createJsonMapperBuilder()
+                .addModule(new ContingencyJsonModule())
+                .build();
 
-            return objectMapper.readValue(is, DefaultContingencyList.class);
+            return jsonMapper.readValue(is, DefaultContingencyList.class);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -128,11 +128,11 @@ class OpenSecurityAnalysisExtensionsTest extends AbstractSerDeTest {
         Objects.requireNonNull(jsonFile);
 
         try (OutputStream os = Files.newOutputStream(jsonFile)) {
-            ObjectMapper mapper = JsonUtil.createObjectMapper();
-            ContingencyJsonModule module = new ContingencyJsonModule();
-            mapper.registerModule(module);
+            JsonMapper jsonMapper = JsonUtil.createJsonMapperBuilder()
+                .addModule(new ContingencyJsonModule())
+                .build();
 
-            ObjectWriter writer = mapper.writerWithDefaultPrettyPrinter();
+            ObjectWriter writer = jsonMapper.writerWithDefaultPrettyPrinter();
             writer.writeValue(os, contingencyList);
         } catch (IOException e) {
             throw new UncheckedIOException(e);

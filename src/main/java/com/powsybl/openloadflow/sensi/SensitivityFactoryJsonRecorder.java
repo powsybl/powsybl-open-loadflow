@@ -11,8 +11,6 @@ import com.powsybl.commons.json.JsonUtil;
 import com.powsybl.sensitivity.SensitivityFactor;
 import com.powsybl.sensitivity.SensitivityFactorReader;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.Objects;
 
@@ -34,18 +32,14 @@ public class SensitivityFactoryJsonRecorder implements SensitivityFactorReader {
     public void read(Handler handler) {
         Objects.requireNonNull(handler);
         JsonUtil.writeJson(jsonFile, jsonGenerator -> {
-            try {
-                jsonGenerator.writeStartArray();
+            jsonGenerator.writeStartArray();
 
-                delegate.read((functionType, functionId, variableType, variableId, variableSet, contingencyContext) -> {
-                    SensitivityFactor.writeJson(jsonGenerator, functionType, functionId, variableType, variableId, variableSet, contingencyContext);
-                    handler.onFactor(functionType, functionId, variableType, variableId, variableSet, contingencyContext);
-                });
+            delegate.read((functionType, functionId, variableType, variableId, variableSet, contingencyContext) -> {
+                SensitivityFactor.writeJson(jsonGenerator, functionType, functionId, variableType, variableId, variableSet, contingencyContext);
+                handler.onFactor(functionType, functionId, variableType, variableId, variableSet, contingencyContext);
+            });
 
-                jsonGenerator.writeEndArray();
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
+            jsonGenerator.writeEndArray();
         });
     }
 }
