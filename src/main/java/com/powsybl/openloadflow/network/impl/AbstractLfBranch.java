@@ -208,7 +208,16 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
         return limitScalings;
     }
 
+    /**
+     * Without a limit scaling manager, limits are built but not stored (cached),
+     * so that a caller that is not aware of limit scalings (for instance the zero impedance network spanning tree)
+     * does not force a storage of unscaled limits that would
+     * then be returned to callers that require scaled limits (security analysis).
+     */
     public <T extends LoadingLimits> List<LfLimitsGroup> getLimits1(LimitType type, Supplier<Map<String, T>> loadingLimitsSupplier, LimitScalingManager limitScalingManager) {
+        if (limitScalingManager == null) {
+            return createLimits(loadingLimitsSupplier, null, TwoSides.ONE);
+        }
         List<LfLimitsGroup> limits = getLimits1(type);
         if (limits == null) {
             limits = createLimits(loadingLimitsSupplier, limitScalingManager, TwoSides.ONE);
@@ -241,7 +250,13 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
         }
     }
 
+    /**
+     * See {@link #getLimits1(LimitType, Supplier, LimitScalingManager)}.
+     */
     public <T extends LoadingLimits> List<LfLimitsGroup> getLimits2(LimitType type, Supplier<Map<String, T>> loadingLimitsSupplier, LimitScalingManager limitScalingManager) {
+        if (limitScalingManager == null) {
+            return createLimits(loadingLimitsSupplier, null, TwoSides.TWO);
+        }
         var limits = getLimits2(type);
         if (limits == null) {
             limits = createLimits(loadingLimitsSupplier, limitScalingManager, TwoSides.TWO);
