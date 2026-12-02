@@ -75,6 +75,8 @@ public class LfNetwork extends AbstractPropertyBag implements PropertyBag, LfEle
 
     private final ReferenceBusSelector referenceBusSelector;
 
+    private LimitScalingManager limitScalingManager;
+
     private final int maxSlackBusCount;
 
     private final Map<String, LfBus> busesById = new LinkedHashMap<>();
@@ -223,6 +225,7 @@ public class LfNetwork extends AbstractPropertyBag implements PropertyBag, LfEle
     public LfNetwork(LfNetwork network, ReportNode reportNode) {
         this(network.numCC, network.slackBusSelector, network.maxSlackBusCount,
                 network.connectivityFactory, network.referenceBusSelector, reportNode);
+        this.limitScalingManager = network.limitScalingManager;
     }
 
     public int getNumCC() {
@@ -239,6 +242,17 @@ public class LfNetwork extends AbstractPropertyBag implements PropertyBag, LfEle
 
     public ReportNode getReportNode() {
         return reportNode;
+    }
+
+    /**
+     * Limit scalings used to build branch limits. May be {@code null} (no scaling).
+     */
+    public LimitScalingManager getLimitScalingManager() {
+        return limitScalingManager;
+    }
+
+    public void setLimitScalingManager(LimitScalingManager limitScalingManager) {
+        this.limitScalingManager = limitScalingManager;
     }
 
     public void setReportNode(ReportNode reportNode) {
@@ -1159,7 +1173,7 @@ public class LfNetwork extends AbstractPropertyBag implements PropertyBag, LfEle
     }
 
     public void updateZeroImpedanceCache(LoadFlowModel loadFlowModel) {
-        zeroImpedanceNetworksByModel.computeIfAbsent(loadFlowModel, m -> LfZeroImpedanceNetwork.create(this, loadFlowModel));
+        zeroImpedanceNetworksByModel.computeIfAbsent(loadFlowModel, m -> LfZeroImpedanceNetwork.create(this, loadFlowModel, limitScalingManager));
     }
 
     public Set<LfZeroImpedanceNetwork> getZeroImpedanceNetworks(LoadFlowModel loadFlowModel) {

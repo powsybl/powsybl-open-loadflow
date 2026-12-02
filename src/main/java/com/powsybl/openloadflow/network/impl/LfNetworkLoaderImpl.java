@@ -1120,6 +1120,7 @@ public class LfNetworkLoaderImpl implements LfNetworkLoader<Network> {
         } else {
             lfNetwork = new LfNetwork(numCc, parameters.getSlackBusSelector(), parameters.getMaxSlackBusCount(),
                     parameters.getConnectivityFactory(), parameters.getReferenceBusSelector(), NetworkReports.createRootAcDcLfNetworkReportNode(reportNode, numCc));
+            lfNetwork.setLimitScalingManager(parameters.getLimitScalingManager());
             lfNetworkByCc.put(numCc, lfNetwork);
         }
         createAc(lfNetwork, numSc, network, buses, switches, topoConfig, parameters, lfNetwork.getReportNode());
@@ -1142,6 +1143,7 @@ public class LfNetworkLoaderImpl implements LfNetworkLoader<Network> {
                                LfNetworkParameters parameters, ReportNode reportNode) {
         LfNetwork lfNetwork = new LfNetwork(numCC, parameters.getSlackBusSelector(), parameters.getMaxSlackBusCount(),
                 parameters.getConnectivityFactory(), parameters.getReferenceBusSelector(), reportNode);
+        lfNetwork.setLimitScalingManager(parameters.getLimitScalingManager());
         return createAc(lfNetwork, numSC, network, buses, switches, topoConfig, parameters, reportNode);
     }
 

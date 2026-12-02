@@ -58,6 +58,29 @@ public class LimitScalingManager {
         this.terminalLimitScalings.add(terminalLimitScaling);
     }
 
+    /**
+     * Check if two limit scaling managers lead to the same limit scalings. A {@code null} manager is equivalent
+     * to an empty one (no scaling).
+     */
+    public static boolean isEquivalent(LimitScalingManager manager1, LimitScalingManager manager2) {
+        List<TerminalLimitScaling> scalings1 = manager1 != null ? manager1.terminalLimitScalings : List.of();
+        List<TerminalLimitScaling> scalings2 = manager2 != null ? manager2.terminalLimitScalings : List.of();
+        return scalings1.equals(scalings2);
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) {
+            return true;
+        }
+        return o instanceof LimitScalingManager other && terminalLimitScalings.equals(other.terminalLimitScalings);
+    }
+
+    @Override
+    public int hashCode() {
+        return terminalLimitScalings.hashCode();
+    }
+
     public static LimitScalingManager create(List<LimitScaling> limitScalings) {
         LimitScalingManager limitScalingManager = new LimitScalingManager();
         Range<Integer> acceptableDurationRange;
