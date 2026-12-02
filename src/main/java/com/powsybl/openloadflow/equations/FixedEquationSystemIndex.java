@@ -1,0 +1,70 @@
+package com.powsybl.openloadflow.equations;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * An index that lists all the equations (it is different than EquationSystemIndex because it can store all equations
+ * even inactive ones and multiple equations can be associated to the same column)
+ *
+ * @author Sylvestre Prabakaran {@literal <sylvestre.prabakaran at rte-france.com>}
+ */
+public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E> & Quantity>
+        extends EquationSystemIndex<V, E> {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(EquationSystemIndex.class);
+
+    private int elementCount;
+
+    private final VariablePairing<V, E> variablePairing;
+
+    public FixedEquationSystemIndex(EquationSystem<V, E> equationSystem, VariablePairing<V, E> variablePairing) {
+        super(equationSystem);
+        this.variablePairing = variablePairing;
+    }
+
+    public VariablePairing<V, E> getVariablePairing() {
+        return variablePairing;
+    }
+
+    @Override
+    protected void updateVariablesToFind() {
+        sortedVariablesToFind = sortedMapVariablesToFindRefCount.keySet().stream().sorted().toList();
+        elementCount = equationSystem.getElementCount(variablePairing.getBlockIndexingElementType());
+        rowCount = 0;
+        List<Variable<V>> variablesToProcess = new ArrayList<>(sortedVariablesToFind);
+        for (int element = 0; element < elementCount; element++) {
+            for (V variableType : variablePairing.getVariablesToSortInBlockIndexing()) {
+                Variable<V> v = equationSystem.getVariable(element, variableType);
+                v.setRow(rowCount++);
+                variablesToProcess.remove(v);
+            }
+        }
+        for (Variable<V> v : variablesToProcess) {
+            v.setRow(rowCount++);
+        }
+        sortedVariablesToFind = sortedMapVariablesToFindRefCount.keySet().stream().sorted(Comparator.comparingInt(Variable::getRow)).toList();
+        variablesIndexValid = true;
+        LOGGER.debug("Fixed variables index updated ({} rows)", rowCount);
+    }
+
+    @Override
+    protected void updateEquationsToSolve() {
+        super.updateEquationsToSolve();
+        columnCount = 0;
+        // Pairing equations;
+        for (Variable<V> v : sortedVariablesToFind) {
+            int column = v.getRow(); // Pairing the column to the same variable row
+            List<Equation<V, E>> equations = variablePairing.getAlternativeEquations(v);
+            for (Equation<V, E> eq : equations) {
+                eq.setColumn(column);
+            }
+            columnCount++;
+        }
+        equationsIndexValid = true;
+    }
+}

@@ -46,6 +46,8 @@ public class SingleEquation<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
      */
     private int[] matrixElementIndexes;
 
+    private int[] variableRowsIndices;
+
     SingleEquation(int elementNum, E type, EquationSystem<V, E> equationSystem) {
         this.elementNum = elementNum;
         this.type = Objects.requireNonNull(type);
@@ -202,11 +204,32 @@ public class SingleEquation<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
                 int matrixElementIndex = handler.onDer(variable, value, oldMatrixElementIndex);
                 if (matrixElementIndexes == null) {
                     matrixElementIndexes = new int[termsByVariable.size()];
+                    variableRowsIndices = new int[termsByVariable.size()];
                 }
+                // TO DO : fill these two arrays only if variables have been changed
                 matrixElementIndexes[variableIndex] = matrixElementIndex;
+                variableRowsIndices[variableIndex] = variable.getRow();
                 variableIndex++;
             }
         }
+    }
+
+    @Override
+    public int[] getMatrixElementIndices() {
+        return matrixElementIndexes;
+    }
+
+    @Override
+    public int[] getVariableRowIndices() {
+        return variableRowsIndices;
+    }
+
+    @Override
+    public void replaceMatrixElementIndices(int[] newMatrixElementIndices) {
+        if (matrixElementIndexes.length != newMatrixElementIndices.length) {
+            throw new PowsyblException("Error when computing fixed jacobian matrix element indices");
+        }
+        matrixElementIndexes = newMatrixElementIndices;
     }
 
     public double rhs() {

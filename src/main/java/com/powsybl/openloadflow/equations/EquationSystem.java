@@ -54,6 +54,15 @@ public class EquationSystem<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
         equationArrays = new EnumMap<>(equationClass);
     }
 
+    // Used in Fixed Jacobian mode
+    public EquationSystem(Class<E> equationClass, LfElementContainer elementContainer, VariableSet<V> variableSet, VariablePairing<V, E> variablePairing) {
+        this.elementContainer = Objects.requireNonNull(elementContainer);
+        this.variableSet = Objects.requireNonNull(variableSet);
+        variablePairing.setEquationSystem(this);
+        index = new FixedEquationSystemIndex<>(this, variablePairing);
+        equationArrays = new EnumMap<>(equationClass);
+    }
+
     public VariableSet<V> getVariableSet() {
         return variableSet;
     }
@@ -72,6 +81,10 @@ public class EquationSystem<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
 
     public Collection<SingleEquation<V, E>> getEquations() {
         return equations.values();
+    }
+
+    public int getElementCount(ElementType elementType) {
+        return elementContainer.getElementCount(elementType);
     }
 
     private void indexTerm(SingleEquationTerm<V, E> equationTerm) {
@@ -223,7 +236,7 @@ public class EquationSystem<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
         Objects.requireNonNull(type);
         EquationArray<V, E> equationArray = equationArrays.get(type);
         if (equationArray == null) {
-            equationArray = new EquationArray<>(type, elementContainer.getElementCount(type.getElementType()), this);
+            equationArray = new EquationArray<>(type, getElementCount(type.getElementType()), this);
             for (int elementNum = 0; elementNum < elementContainer.getElementCount(type.getElementType()); elementNum++) {
                 equationArray.setElementActive(elementNum, !elementContainer.getElement(type.getElementType(), elementNum).isDisabled());
             }

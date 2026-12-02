@@ -1305,7 +1305,11 @@ public class AcEquationSystemCreator {
     }
 
     public EquationSystem<AcVariableType, AcEquationType> create() {
-        EquationSystem<AcVariableType, AcEquationType> equationSystem = new EquationSystem<>(AcEquationType.class, network);
+        //EquationSystem<AcVariableType, AcEquationType> equationSystem = new EquationSystem<>(AcEquationType.class, network);
+        boolean fixedJacobianMode = true;
+        EquationSystem<AcVariableType, AcEquationType> equationSystem = fixedJacobianMode ?
+                new EquationSystem<>(AcEquationType.class, network, new VariableSet<>(), new AcVariablePairing(network)) :
+                new EquationSystem<>(AcEquationType.class, network);
         create(equationSystem);
         return equationSystem;
     }

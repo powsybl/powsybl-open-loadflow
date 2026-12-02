@@ -25,28 +25,28 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
 
     private static final Logger LOGGER = LoggerFactory.getLogger(EquationSystemIndex.class);
 
-    private final EquationSystem<V, E> equationSystem;
+    protected final EquationSystem<V, E> equationSystem;
 
     private final Set<SingleEquation<V, E>> sortedSetEquationsToSolve = new TreeSet<>();
 
     // variable reference counting in equation terms
-    private final Map<Variable<V>, MutableInt> sortedMapVariablesToFindRefCount = new TreeMap<>();
+    protected final Map<Variable<V>, MutableInt> sortedMapVariablesToFindRefCount = new TreeMap<>();
 
     private List<SingleEquation<V, E>> sortedSingleEquationsToSolve = Collections.emptyList();
 
     private List<EquationArray<V, E>> sortedEquationArraysToSolve = Collections.emptyList();
 
-    private List<Variable<V>> sortedVariablesToFind = Collections.emptyList();
+    protected List<Variable<V>> sortedVariablesToFind = Collections.emptyList();
 
-    private int columnCount = 0;
+    protected int columnCount = 0;
 
     private int columnCountFromArrayEquations = 0;
 
-    private int rowCount = 0;
+    protected int rowCount = 0;
 
-    private boolean equationsIndexValid = false;
+    protected boolean equationsIndexValid = false;
 
-    private boolean variablesIndexValid = false;
+    protected boolean variablesIndexValid = false;
 
     private final List<EquationSystemIndexListener<V, E>> listeners = new ArrayList<>();
 
@@ -96,14 +96,14 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
             equation.setColumn(columnCount++);
         }
         for (EquationArray<V, E> equationArray : equationArrays) {
-            equationArray.setFirstColumn(columnCount);
+            equationArray.setAllColumnsInOrder(columnCount);
             columnCount += equationArray.getLength();
             columnCountFromArrayEquations += equationArray.getLength();
             sortedEquationArraysToSolve.add(equationArray);
         }
     }
 
-    private void updateEquationsToSolve() {
+    protected void updateEquationsToSolve() {
         updateEquationsToSolve(null);
     }
 
@@ -138,7 +138,7 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
 
     }
 
-    private void updateVariablesToFind() {
+    protected void updateVariablesToFind() {
         updateVariablesToFind(null);
     }
 
@@ -165,12 +165,11 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
     }
 
     private void update() {
-        if (!equationsIndexValid) {
-            updateEquationsToSolve();
-        }
-
         if (!variablesIndexValid) {
             updateVariablesToFind();
+        }
+        if (!equationsIndexValid) {
+            updateEquationsToSolve();
         }
     }
 

@@ -30,11 +30,22 @@ public interface Equation<V extends Enum<V> & Quantity, E extends Enum<E> & Quan
 
     int getColumn();
 
+    void setColumn(int column);
+
     <T extends EquationTerm<V, E>> List<T> getTerms();
 
     <T extends EquationTerm<V, E>> Map<Variable<V>, List<T>> getTermsByVariable();
 
     EquationSystem<V, E> getEquationSystem();
+
+    // An equation holds matrix cells for each of its derivative, returning the corresponding matrix indices
+    int[] getMatrixElementIndices();
+
+    // An equation holds matrix cells for each of its derivative, returning the corresponding variable rows
+    int[] getVariableRowIndices();
+
+    // Replacing matrix element indices (to move a whole column from one place to another)
+    void replaceMatrixElementIndices(int[] newMatrixElementIndices);
 
     interface DerHandler<V extends Enum<V> & Quantity> {
         int onDer(Variable<V> variable, double value, int matrixElementIndex);

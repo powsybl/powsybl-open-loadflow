@@ -41,6 +41,9 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
 
     private int length;
 
+    // In fixed Jacobian mode, all equations are processed even if inactive, and matrix element indexes are stored by equation (to ease permutations)
+    private boolean fixedJacobianMode = true;
+
     // All terms that are in a vectorized view (in EquationTermArrays)
     private final List<EquationTermArray<V, E>> termArrays = new ArrayList<>();
 
@@ -127,21 +130,40 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
         }
     }
 
-    static class MatrixElementIndexes {
+    class MatrixElementIndexes {
         private final TIntArrayList indexes = new TIntArrayList();
+
+        // only used in fixed jacobian mode
+        private final TIntArrayList rows = new TIntArrayList();
+        private int[] indicesStartByEquation;
+        private int[] indicesCountByEquation;
 
         private int get(int i) {
             return indexes.getQuick(i);
         }
 
-        private void set(int i, int index) {
+        private void set(int i, int index, int row, int column) {
             if (i >= indexes.size()) {
                 indexes.add(-1);
+                if (fixedJacobianMode) {
+                    int elementNum = getColumnToElementNum(column);
+                    rows.add(row);
+                    if (indicesStartByEquation[elementNum] == -1) {
+                        indicesStartByEquation[elementNum] = i;
+                    }
+                    indicesCountByEquation[elementNum]++;
+                }
             }
             indexes.setQuick(i, index);
         }
 
         void reset() {
+            if (fixedJacobianMode) {
+                indicesStartByEquation = new int[elementCount];
+                Arrays.fill(indicesStartByEquation, -1);
+                indicesCountByEquation = new int[elementCount];
+                rows.clear();
+            }
             indexes.clear();
         }
     }
@@ -158,6 +180,7 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
         Arrays.fill(elementActive, true);
         hasSingleEquationTerms = new boolean[elementCount];
         Arrays.fill(hasSingleEquationTerms, false);
+        this.elementNumToColumn = new int[elementCount];
         this.length = elementCount; // all activated initially
     }
 
@@ -177,17 +200,6 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
     }
 
     public int[] getElementNumToColumn() {
-        if (elementNumToColumn == null) {
-            elementNumToColumn = new int[elementCount];
-            int column = firstColumn;
-            for (int elementNum = 0; elementNum < elementCount; elementNum++) {
-                if (elementActive[elementNum]) {
-                    elementNumToColumn[elementNum] = column++;
-                } else {
-                    elementNumToColumn[elementNum] = -1;
-                }
-            }
-        }
         return elementNumToColumn;
     }
 
@@ -221,9 +233,17 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
         return firstColumn;
     }
 
-    public void setFirstColumn(int firstColumn) {
+    public void setAllColumnsInOrder(int firstColumn) {
         this.firstColumn = firstColumn;
-        invalidateElementNumToColumn();
+        elementNumToColumn = new int[elementCount];
+        int column = firstColumn;
+        for (int elementNum = 0; elementNum < elementCount; elementNum++) {
+            if (elementActive[elementNum]) {
+                elementNumToColumn[elementNum] = column++;
+            } else {
+                elementNumToColumn[elementNum] = -1;
+            }
+        }
     }
 
     public int getLength() {
@@ -305,6 +325,15 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
             }
 
             @Override
+            public void setColumn(int column) {
+                if (elementNumToColumn == null) {
+                    elementNumToColumn = new int[elementCount];
+                    Arrays.fill(elementNumToColumn, -1);
+                }
+                elementNumToColumn[elementNum] = column;
+            }
+
+            @Override
             public Equation<V, E> addTerm(EquationTerm<V, E> term) {
                 // Either the term is in an EquationTermArray (vectorized term)
                 if (term instanceof EquationTermArray.EquationTermArrayElementImpl<V, E> termArrayElement) {
@@ -371,6 +400,29 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
             @Override
             public EquationSystem<V, E> getEquationSystem() {
                 return equationSystem;
+            }
+
+            @Override
+            public int[] getMatrixElementIndices() {
+                int begin = matrixElementIndexes.indicesStartByEquation[elementNum];
+                int count = matrixElementIndexes.indicesCountByEquation[elementNum];
+                return matrixElementIndexes.indexes.toArray(begin, count);
+            }
+
+            @Override
+            public int[] getVariableRowIndices() {
+                int begin = matrixElementIndexes.indicesStartByEquation[elementNum];
+                int count = matrixElementIndexes.indicesCountByEquation[elementNum];
+                return matrixElementIndexes.rows.toArray(begin, count);
+            }
+
+            @Override
+            public void replaceMatrixElementIndices(int[] newMatrixElementIndices) {
+                int i =  matrixElementIndexes.indicesStartByEquation[elementNum];
+                for (int newMatrixElementIndex : newMatrixElementIndices) {
+                    matrixElementIndexes.indexes.setQuick(i, newMatrixElementIndex);
+                    i++;
+                }
             }
 
             @Override
@@ -484,7 +536,7 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
         matrixElementIndexes.reset();
     }
 
-    private void derEquationWithoutAdditionalTerms(int elementNum, Matrix matrix, boolean recomputeRows) {
+    private void derEquationWithoutAdditionalTerms(int elementNum, Matrix matrix, boolean recomputeRows, boolean fillWithZero) {
         int column = getElementNumToColumn(elementNum);
         int cellIndexStart = equationDerivativeVector.cellIndexByEquationElementNum[elementNum];
         int cellIndexCount = equationDerivativeVector.nbCellsByEquationElementNum[elementNum];
@@ -493,12 +545,12 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
              cellIndex++) {
             int row = equationDerivativeVector.rowsByCell[cellIndex];
             if (row != -1) {
-                fillMatrix(matrix, recomputeRows, column, row, equationDerivativeVector.valuesByCell[cellIndex]);
+                fillMatrix(matrix, recomputeRows, column, row, equationDerivativeVector.valuesByCell[cellIndex], fillWithZero);
             }
         }
     }
 
-    private void derEquationWithAdditionalTerms(int elementNum, AdditionalSingleTermsByEquation additionalTerms, Matrix matrix, boolean recomputeRows) {
+    private void derEquationWithAdditionalTerms(int elementNum, AdditionalSingleTermsByEquation additionalTerms, Matrix matrix, boolean recomputeRows, boolean fillWithZero) {
         int column = getElementNumToColumn(elementNum);
         double value;
         int[] additionalRows = additionalTerms.variableRows.clone(); // Cloning to erase one by one computed cells
@@ -518,7 +570,7 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
                         additionalRows[i] = -1; // removing this row to keep only remaining cells to compute
                     }
                 }
-                fillMatrix(matrix, recomputeRows, column, row, value);
+                fillMatrix(matrix, recomputeRows, column, row, value, fillWithZero);
             }
         }
         // Filling remaining cells that were not in the EquationDerivativeVector (the independent additional terms)
@@ -528,14 +580,13 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
                     if (recomputeRows) {
                         additionalTerms.hasIndependentTerms = true;
                     }
-                    fillMatrix(matrix, recomputeRows, column, additionalRows[i], additionalDers[i]);
+                    fillMatrix(matrix, recomputeRows, column, additionalRows[i], additionalDers[i], fillWithZero);
                 }
             }
         }
     }
 
     public void der(Matrix matrix, boolean recomputeRows, boolean recomputeActiveStatuses) {
-        Objects.requireNonNull(matrix);
         buildEquationDerivativeVectors(); // only called at first computation, never reinitialized for the same equation system (unless adding or removing EquationTerms)
         if (recomputeRows) { // If recomputeRows, jacobian matrix structure changed, der is reinitialized
             matrixElementIndexes.reset();
@@ -549,9 +600,12 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
 
         // calculate all derivative values
         // process column by column so equation by equation of the array
+        boolean fillWithZero = false;
         for (int elementNum = 0; elementNum < elementCount; elementNum++) {
-            // skip inactive elements
-            if (!elementActive[elementNum]) {
+            // skip inactive elements (unless if being in fixed Jacobian mode)
+            if (fixedJacobianMode) {
+                fillWithZero = !elementActive[elementNum];
+            } else if (!elementActive[elementNum]) {
                 continue;
             }
 
@@ -576,19 +630,23 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
 
             if (!hasAdditionalTermsToCompute) {
                 // fast way without additional terms
-                derEquationWithoutAdditionalTerms(elementNum, matrix, recomputeRows);
+                derEquationWithoutAdditionalTerms(elementNum, matrix, recomputeRows, fillWithZero);
             } else {
-                derEquationWithAdditionalTerms(elementNum, additionalTerms, matrix, recomputeRows);
+                derEquationWithAdditionalTerms(elementNum, additionalTerms, matrix, recomputeRows, fillWithZero);
             }
         }
     }
 
-    private void fillMatrix(Matrix matrix, boolean recomputeRows, int column, int row, double value) {
+    private void fillMatrix(Matrix matrix, boolean recomputeRows, int column, int row, double value, boolean fillWithZero) {
         if (recomputeRows) {
-            int matrixElementIndex = matrix.addAndGetIndex(row, column, value);
-            matrixElementIndexes.set(valueIndex++, matrixElementIndex);
+            int matrixElementIndex = matrix != null ? matrix.addAndGetIndex(row, column, fillWithZero ? 0.0 : value) : 0;
+            matrixElementIndexes.set(valueIndex++, matrixElementIndex, row, column);
         } else {
-            matrix.setQuickAtIndex(matrixElementIndexes.get(valueIndex++), value);
+            if (fillWithZero) {
+                valueIndex++;
+            } else {
+                matrix.addQuickAtIndex(matrixElementIndexes.get(valueIndex++), value);
+            }
         }
     }
 
