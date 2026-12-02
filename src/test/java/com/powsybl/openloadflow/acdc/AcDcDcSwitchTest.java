@@ -17,16 +17,15 @@ import com.powsybl.openloadflow.OpenLoadFlowParameters;
 import com.powsybl.openloadflow.OpenLoadFlowProvider;
 import com.powsybl.openloadflow.network.LfNetwork;
 import com.powsybl.openloadflow.network.LfNetworkParameters;
-import com.powsybl.openloadflow.network.SlackBusSelectionMode;
 import com.powsybl.openloadflow.network.impl.Networks;
 import com.powsybl.openloadflow.test.networks.AcDcNetworkFactory;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
-import static com.powsybl.openloadflow.test.LoadFlowAssert.*;
+import static com.powsybl.openloadflow.test.LoadFlowAssert.assertDcCurrentEquals;
+import static com.powsybl.openloadflow.test.LoadFlowAssert.assertVoltageEquals;
 import static com.powsybl.openloadflow.test.networks.AcDcNetworkFactory.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -45,12 +44,11 @@ class AcDcDcSwitchTest {
 
     private LoadFlow.Runner loadFlowRunner;
     private LoadFlowParameters parameters;
-    private OpenLoadFlowParameters parametersExt;
 
     private void setParameters() {
         loadFlowRunner = new LoadFlow.Runner(new OpenLoadFlowProvider(new DenseMatrixFactory()));
         parameters = new LoadFlowParameters();
-        parametersExt = OpenLoadFlowParameters.create(parameters).setAcDcNetwork(true);
+        OpenLoadFlowParameters.create(parameters).setAcDcNetwork(true);
     }
 
     @BeforeEach
@@ -124,7 +122,9 @@ class AcDcDcSwitchTest {
         assertEquals(1, lfNetwork.getDcBranches().size());
     }
 
-    @Disabled("Requires fix in the topology computation.")
+    /**
+     * When two DC switch are connected in series, a DC bus is created between them if any of them has R > 0.
+     */
     @Test
     void testDcSwitchInSeries() {
         final double resistance = 1.0;
@@ -136,8 +136,6 @@ class AcDcDcSwitchTest {
         assertEquals(6, lfNetwork.getDcBuses().size());
 
         setParameters();
-        parametersExt
-                .setSlackBusSelectionMode(SlackBusSelectionMode.FIRST);
         LoadFlowResult result = loadFlowRunner.run(network, parameters);
         assertTrue(result.isFullyConverged());
 
