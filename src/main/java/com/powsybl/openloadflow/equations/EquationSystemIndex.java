@@ -300,7 +300,7 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
         switch (eventType) {
             case EQUATION_DEACTIVATED:
                 for (var equationTermArray : equationArray.getTermArrays()) {
-                    for (int termNum : equationTermArray.getTermNumsForEquationElementNum(elementNum).toArray()) {
+                    for (int termNum : equationTermArray.getTermNumsForEquationElementNum(elementNum).toIntArray()) {
                         if (equationTermArray.isTermActive(termNum)) {
                             List<Variable<V>> variables = equationTermArray.getTermDerivatives(termNum).stream().map(Derivative::getVariable).toList();
                             removeVariables(variables);
@@ -324,7 +324,7 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
                     int iEnd = termNumsConcatenatedStartIndices[elementNum + 1];
                     var termNums = equationTermArray.getTermNumsConcatenated();
                     for (int i = iStart; i < iEnd; i++) {
-                        int termNum = termNums.get(i);
+                        int termNum = termNums.getInt(i);
                         if (equationTermArray.isTermActive(termNum)) {
                             List<Variable<V>> variables = equationTermArray.getTermDerivatives(termNum).stream().map(Derivative::getVariable).toList();
                             addVariables(variables);
