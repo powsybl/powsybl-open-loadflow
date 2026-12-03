@@ -46,13 +46,14 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Runs {@link WlsStateEstimator} on each synchronous component of a network, from the measurements
- * its equipment carries. Synchronous components that detailed DC equipment ties together are
- * loaded as one {@code LfNetwork} and estimated together.
+ * Runs a {@link WlsStateEstimator} on each synchronous component of a network, using the
+ * measurements attached to its equipment. Synchronous components connected through detailed DC
+ * equipment are loaded as one {@code LfNetwork} and estimated together.
  *
- * <p>Of the three operations only {@link #estimate} is implemented. A component the measurements do
- * not determine at every bus is reported {@code UNOBSERVABLE} as a whole: its observable islands are
- * not estimated on their own, so {@link UnobservablePolicy#ESTIMATE_OBSERVABLE_ISLANDS} behaves as
+ * <p>Of the three operations of the API, only {@link #estimate} is implemented. When the
+ * measurements do not determine the state at every bus of a component, the whole component is
+ * reported {@code UNOBSERVABLE}. Its observable islands are not estimated separately, so
+ * {@link UnobservablePolicy#ESTIMATE_OBSERVABLE_ISLANDS} behaves as
  * {@link UnobservablePolicy#SKIP_COMPONENT}.</p>
  *
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
@@ -95,7 +96,7 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
         throw new UnsupportedOperationException("Bad data detection is not supported yet");
     }
 
-    /** False for a zero injection as an equality constraint, which {@link #estimate} refuses. */
+    /** Returns false when zero injections are requested as equality constraints, which {@link #estimate} does not support. */
     @Override
     public boolean checkParameters(StateEstimationRunParameters runParameters) {
         return runParameters.getStateEstimationParameters().getZeroInjectionMode() != ZeroInjectionMode.EQUALITY_CONSTRAINT;
@@ -132,7 +133,7 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
                 .setDuplicateMeasurementPolicy(parameters.getDuplicateMeasurementPolicy())
                 .setZeroInjectionMode(parameters.getZeroInjectionMode())
                 .setRelativeStandardDeviationFloor(parameters.getRelativeStandardDeviationFloor());
-        // a branch below the impedance the estimator resolves is given that impedance
+        // a branch with an impedance below the minimum of the estimator is given that minimum
         LfNetworkParameters networkParameters = new LfNetworkParameters()
                 .setComponentMode(componentMode(parameters.getComponentMode()))
                 .setAcDcNetwork(network.getDcNodeCount() > 0)
@@ -140,7 +141,7 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
                 .setLowImpedanceThreshold(WlsStateEstimator.MINIMUM_BRANCH_IMPEDANCE);
 
         StateEstimationResultBuilder results = new StateEstimationResultBuilder(network, parameters.getResidualThreshold());
-        // a component the load flow calls invalid for want of a generator can still be estimated
+        // the load flow marks a component without a generator as invalid, but it can still be estimated
         for (LfNetwork lfNetwork : Networks.load(network, networkParameters, reportNode)) {
             List<LfMeasurement> measurements = new MeasurementAggregator(lfNetwork, aggregation).aggregate(network);
             WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, measurements, matrixFactory);
@@ -166,7 +167,7 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
                                                   LfNetworkParameters networkParameters) {
         return switch (voltageInitMode) {
             case UNIFORM_VALUES -> new UniformValueVoltageInitializer();
-            // a bus that holds no voltage yet starts flat
+            // a bus that has no voltage yet starts from the uniform value
             case PREVIOUS_VALUES -> new PreviousValueVoltageInitializer(true);
             case DC_VALUES -> dcLoadFlowWithDefaultSettings(networkParameters);
         };

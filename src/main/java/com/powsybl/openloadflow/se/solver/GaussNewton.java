@@ -16,8 +16,9 @@ import com.powsybl.openloadflow.equations.JacobianMatrix;
 import java.util.Objects;
 
 /**
- * Gauss-Newton on the normal equations. With z the readings, h(x) the measurement model, W the
- * inverse variances and H the Jacobian of h, each iteration solves
+ * Gauss-Newton iteration on the normal equations of the weighted least squares problem. With z
+ * the readings, h(x) the measurement function, W the diagonal matrix of the inverse variances of
+ * the readings and H the Jacobian of h, each iteration solves
  *
  * <pre>    (H^T W H) dx = H^T W (z - h(x)),    x &lt;- x + dx</pre>
  *
@@ -26,8 +27,9 @@ import java.util.Objects;
 public class GaussNewton implements WlsSolver {
 
     /**
-     * Relative growth of the objective (absolute below 1) that counts as a worse iteration, so
-     * round-off near the minimum is not taken for divergence.
+     * An iteration is worse than the previous one when the objective grows by more than this
+     * fraction of its previous value, or by more than this amount when that value is below 1.
+     * Round-off near the minimum stays below it and is not taken for divergence.
      */
     private static final double OBJECTIVE_GROWTH_THRESHOLD = 1e-6;
 
@@ -59,7 +61,7 @@ public class GaussNewton implements WlsSolver {
 
     @Override
     public WlsSolverResult run() {
-        int iteration = 0; // state updates applied, so a run stopped before its first one counts none
+        int iteration = 0; // the number of state updates applied so far
         double previousObjective = Double.NaN;
         int consecutiveGrowth = 0;
 
@@ -75,12 +77,12 @@ public class GaussNewton implements WlsSolver {
                 return failed(culprit + " is not a finite number, so the iteration cannot continue", iteration);
             }
 
-            // one worse iteration can be an overshoot Gauss-Newton recovers from; two in a row is divergence
+            // Gauss-Newton can overshoot once and recover, so only two worse iterations in a row count as divergence
             if (objective - previousObjective > OBJECTIVE_GROWTH_THRESHOLD * Math.max(previousObjective, 1)) {
                 consecutiveGrowth++;
                 if (consecutiveGrowth >= 2) {
                     return failed("The weighted sum of squared residuals grew in two successive iterations, to "
-                            + objective + ", so the iteration is diverging rather than closing in", iteration);
+                            + objective + ", so the iteration is diverging", iteration);
                 }
             } else {
                 consecutiveGrowth = 0;
@@ -89,11 +91,11 @@ public class GaussNewton implements WlsSolver {
 
             double[] increment = problem.projectResiduals(scaledJacobian.matrix(), residuals);
             try (GainFactorization gain = gainFactorizationFactory.factorize(scaledJacobian.matrix())) {
-                gain.solve(increment); // solved in place: the projection becomes dx
+                gain.solve(increment); // solves in place: increment now holds dx
             } catch (MatrixException e) {
                 return new WlsSolverResult(WlsSolverStatus.SINGULAR_GAIN_MATRIX, "The gain matrix could not be"
-                        + " decomposed, which is what a measurement set that does not determine the state"
-                        + " produces: " + e.getMessage(), iteration);
+                        + " factorized, which happens when the measurement set does not determine the state: "
+                        + e.getMessage(), iteration);
             }
 
             double maxIncrement = 0;
@@ -104,7 +106,7 @@ public class GaussNewton implements WlsSolver {
                 return failed("The state update is not a finite number, so the iteration cannot continue", iteration);
             }
             if (maxIncrement > parameters.maxStep()) {
-                // keeps the direction, so a step too long for the linearization still heads the right way
+                // every component is scaled by the same factor, so the direction of the step is kept
                 double scale = parameters.maxStep() / maxIncrement;
                 for (int i = 0; i < increment.length; i++) {
                     increment[i] *= scale;

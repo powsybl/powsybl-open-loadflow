@@ -42,12 +42,14 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Gathers what the estimator found on each {@code LfNetwork} into one result of the Core API,
- * named after the IIDM equipment the elements of an {@code LfNetwork} stand for.
+ * Collects the results of the estimator on each {@code LfNetwork} into one result of the Core API.
+ * The results are identified by the IIDM equipment that the elements of an {@code LfNetwork}
+ * represent.
  *
- * <p>A network that did not end {@code ESTIMATED} contributes its component results and nothing
- * else, since the state its iteration stopped on is not an estimate. Neither does one whose readings
- * reach only some of its buses: it is recorded as {@code UNOBSERVABLE}.</p>
+ * <p>For a network whose status is not {@code ESTIMATED}, only the component results are added,
+ * because the state at which its iteration stopped is not an estimate. A network whose measurements
+ * determine the state at only some of its buses is recorded as {@code UNOBSERVABLE} and handled the
+ * same way.</p>
  *
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
  */
@@ -74,7 +76,7 @@ final class StateEstimationResultBuilder {
     private final List<StateEstimationResult.QuantityAccuracy> quantityAccuracies = new ArrayList<>();
 
     /**
-     * @param network the network the results are named after, read against its working variant
+     * @param network the IIDM network, read in its working variant
      * @param residualThreshold the absolute normalized residual above which a measurement is flagged
      */
     StateEstimationResultBuilder(Network network, double residualThreshold) {
@@ -85,9 +87,9 @@ final class StateEstimationResultBuilder {
     /**
      * @param lfNetwork the network that was estimated
      * @param measurements the readings it was estimated from
-     * @param result what the estimator made of them
-     * @return what was recorded for the first synchronous component of the network, which the
-     *         others share the status and the status text of
+     * @param result the result of the estimation
+     * @return the component result of the first synchronous component of the network. Its other
+     *         synchronous components have the same status and status text
      */
     ComponentResult add(LfNetwork lfNetwork, List<LfMeasurement> measurements, WlsResult result) {
         int busCount = 0;
@@ -122,9 +124,9 @@ final class StateEstimationResultBuilder {
     }
 
     /**
-     * An {@code LfNetwork} holds several synchronous components where detailed DC equipment ties
-     * them together. They are solved together, so they share a status and an iteration count. No
-     * reading spans two of them, so each has an objective function of its own.
+     * An {@code LfNetwork} holds several synchronous components when detailed DC equipment connects
+     * them. They are solved together, so they have the same status and iteration count. Each reading
+     * belongs to one synchronous component, so each component has its own objective function value.
      */
     private void addComponentResults(LfNetwork lfNetwork, List<LfMeasurement> measurements, WlsResult result,
                                      Status status, String statusText) {
@@ -148,7 +150,10 @@ final class StateEstimationResultBuilder {
         return (branch.getBus1() != null ? branch.getBus1() : branch.getBus2()).getNumSC();
     }
 
-    /** A star bus or the far end of a boundary line is no bus of the network, and is left out. */
+    /**
+     * The star bus of a three-winding transformer and the bus at the far end of a boundary line do
+     * not exist in the IIDM network, so they are left out.
+     */
     private void addBusResults(LfNetwork lfNetwork, WlsResult result) {
         for (WlsResult.BusResult estimated : result.getBusResults()) {
             if (lfNetwork.getBusById(estimated.busId()).isFictitious()) {
@@ -165,8 +170,9 @@ final class StateEstimationResultBuilder {
     }
 
     /**
-     * What a shunt compensator draws follows from the voltage at its bus. The estimate holds the
-     * other devices of a bus only as their sum, so a device is reported where it is the only one.
+     * The power of a shunt compensator is computed from the estimated voltage at its bus. For the
+     * other devices the estimate gives only their sum per bus, so a device is reported only when it
+     * is the only one at its bus.
      */
     private void addInjectionResults(Bus bus, WlsResult.BusResult estimated) {
         double v = estimated.v();
@@ -180,7 +186,7 @@ final class StateEstimationResultBuilder {
             }
         }
         if (devices.size() == 1 && devices.get(0) instanceof Injection<?> device && !Double.isNaN(estimated.p())) {
-            // a terminal counts what flows into its device, a bus injection what its devices put out
+            // a terminal value is positive into the device, a bus injection is positive out of its devices
             addInjectionResult(device.getId(), -estimated.p(), -estimated.q(), v);
         }
     }
@@ -195,12 +201,12 @@ final class StateEstimationResultBuilder {
         injectionResults.add(new InjectionResultImpl(injectionId, p, q, 1000 * Math.hypot(p, q) / (Math.sqrt(3) * v)));
     }
 
-    /** The three legs of a transformer are three branches of an {@code LfNetwork}, each with the star bus at side 2. */
+    /** A three-winding transformer is three branches in an {@code LfNetwork}, one per leg, each with the star bus at side 2. */
     private void addBranchResults(LfNetwork lfNetwork, WlsResult result) {
         Map<String, double[]> legValues = new LinkedHashMap<>();
         for (WlsResult.BranchResult estimated : result.getBranchResults()) {
             if (Double.isNaN(estimated.p1())) {
-                continue; // an end no reading reaches
+                continue; // the measurements do not determine the state at one end
             }
             LfBranch branch = lfNetwork.getBranchById(estimated.branchId());
             switch (branch.getBranchType()) {
@@ -210,7 +216,7 @@ final class StateEstimationResultBuilder {
                 case TRANSFO_3_LEG_2 -> setLeg(legValues, branch, 1, estimated);
                 case TRANSFO_3_LEG_3 -> setLeg(legValues, branch, 2, estimated);
                 case SWITCH -> {
-                    // carries no flow of its own
+                    // no result is reported for a switch
                 }
             }
         }
@@ -232,14 +238,14 @@ final class StateEstimationResultBuilder {
     }
 
     /**
-     * One entry per measurement that went into a reading. Meters summed into a bus injection or
-     * merged as duplicates are each reported with the values of that one reading, the sum or the
-     * weighted mean, since that is the quantity the estimation saw. A zero injection comes from no
-     * meter and has no entry.
+     * Adds one entry per IIDM measurement used in a reading. Measurements that were summed into a
+     * bus injection or merged as duplicates all get the values of the resulting reading, the sum or
+     * the weighted mean, because that reading is what was estimated. A zero injection
+     * pseudo-measurement has no IIDM measurement and gets no entry.
      */
     private void addMeasurementResults(WlsResult result) {
         for (WlsResult.MeasurementResult reading : result.getMeasurementResults()) {
-            // a bus injection counts what its devices put out, their meters what flows into them
+            // a bus injection is positive out of its devices, their measurements are positive into them
             boolean injection = reading.type() == AcEquationType.BUS_TARGET_P || reading.type() == AcEquationType.BUS_TARGET_Q;
             double sign = injection ? -1 : 1;
             boolean aboveThreshold = Math.abs(reading.normalizedResidual()) > residualThreshold;

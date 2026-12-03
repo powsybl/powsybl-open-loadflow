@@ -13,8 +13,8 @@ import com.powsybl.math.matrix.Matrix;
 import java.util.Objects;
 
 /**
- * Forms the gain matrix explicitly and decomposes it by LU, with whichever matrix implementation
- * the scaled Jacobian came in.
+ * Computes the gain matrix as a matrix product and factorizes it by LU decomposition. The gain
+ * matrix is dense or sparse, as the scaled Jacobian is.
  *
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
  */

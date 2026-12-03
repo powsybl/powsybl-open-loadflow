@@ -14,8 +14,8 @@ import com.powsybl.math.matrix.Matrix;
  * be solved. A solver uses it for the step of an iteration, and the estimator for the accuracy of
  * the result.
  *
- * <p>A singular gain matrix is refused with a {@code MatrixException}, either when factorizing or
- * on the first solve.</p>
+ * <p>When the gain matrix is singular, a {@code MatrixException} is thrown, either by
+ * {@link Factory#factorize} or by the first call to {@link #solve}.</p>
  *
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
  */
@@ -25,9 +25,9 @@ public interface GainFactorization extends AutoCloseable {
     interface Factory {
 
         /**
-         * @param scaledJacobian {@code W^(1/2) H^T} as {@link WlsProblem#scaleJacobian} builds it,
-         *                       so that the gain matrix is this times its own transpose
-         * @return the factorization, to be closed by the caller
+         * @param scaledJacobian the matrix {@code W^(1/2) H^T} built by {@link WlsProblem#scaleJacobian}.
+         *                       The gain matrix is this matrix times its transpose
+         * @return the factorization, which the caller must close
          */
         GainFactorization factorize(Matrix scaledJacobian);
     }
