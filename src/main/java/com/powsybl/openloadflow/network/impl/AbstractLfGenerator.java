@@ -217,7 +217,7 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
                 computedTargetQ = maxQ;
             }
             if (!isTargetQForcedInReactiveLimits && targetQ != computedTargetQ) { // Logging and reporting only on first update to avoid too much messages
-                String message = NetworkReports.reportGeneratorWithUpdatedTargetQ(network.getReportNode(), this, targetQ * PerUnit.SB, maxQ * PerUnit.SB);
+                String message = NetworkReports.reportGeneratorWithUpdatedTargetQ(network.getReportNode(), this, targetQ * PerUnit.SB, computedTargetQ * PerUnit.SB);
                 LOGGER.info(message);
                 isTargetQForcedInReactiveLimits = true;
             }
