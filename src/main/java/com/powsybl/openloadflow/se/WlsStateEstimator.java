@@ -27,7 +27,7 @@ import com.powsybl.openloadflow.network.LfElement;
 import com.powsybl.openloadflow.network.LfNetwork;
 import com.powsybl.openloadflow.network.util.UniformValueVoltageInitializer;
 import com.powsybl.openloadflow.network.util.VoltageInitializer;
-import com.powsybl.openloadflow.se.equations.MeasurementEquations;
+import com.powsybl.openloadflow.se.equations.MeasurementFunctionTerms;
 import com.powsybl.openloadflow.se.solver.GainFactorization;
 import com.powsybl.openloadflow.se.solver.GaussNewtonFactory;
 import com.powsybl.openloadflow.se.solver.WlsParameters;
@@ -113,7 +113,7 @@ public class WlsStateEstimator {
             AcEquationType type = measurement.type();
             equations.add(equationSystem.getEquation(element.getNum(), type).orElseGet(
                     () -> equationSystem.createEquation(element, type)
-                            .addTerms(MeasurementEquations.terms(type, element, equationSystem.getVariableSet()))));
+                            .addTerms(MeasurementFunctionTerms.terms(type, element, equationSystem.getVariableSet()))));
             values[i] = measurement.valuePu();
             standardDeviations[i] = measurement.sigmaPu();
         }
@@ -333,7 +333,7 @@ public class WlsStateEstimator {
     /** What a meter of this type on this element would read at the estimated state, in the unit IIDM uses. */
     private double estimated(LfElement element, AcEquationType type) {
         double sum = 0;
-        for (SingleEquationTerm<AcVariableType, AcEquationType> term : MeasurementEquations.terms(
+        for (SingleEquationTerm<AcVariableType, AcEquationType> term : MeasurementFunctionTerms.terms(
                 type, element, equationSystem.getVariableSet())) {
             for (Variable<AcVariableType> variable : term.getVariables()) {
                 if (variable.getRow() < 0) {

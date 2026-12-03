@@ -40,9 +40,9 @@ import java.util.Objects;
  *
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
  */
-public final class MeasurementEquations {
+public final class MeasurementFunctionTerms {
 
-    private MeasurementEquations() {
+    private MeasurementFunctionTerms() {
     }
 
     /**
