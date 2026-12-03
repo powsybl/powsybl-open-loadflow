@@ -16,6 +16,7 @@ import com.powsybl.openloadflow.ac.equations.vector.*;
 import com.powsybl.openloadflow.network.*;
 import com.powsybl.openloadflow.network.impl.LfNetworkLoaderImpl;
 import com.powsybl.openloadflow.network.util.UniformValueVoltageInitializer;
+import com.powsybl.openloadflow.test.CommonTestConfig;
 import com.powsybl.openloadflow.test.networks.FourBusNetworkFactory;
 import org.junit.jupiter.api.Test;
 
@@ -25,6 +26,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * @author Geoffroy Jamgotchian <geoffroy.jamgotchian at rte-france.com>
  */
 class EquationArrayTest {
+
+    protected CommonTestConfig commonTestConfig = new CommonTestConfig();
 
     private EquationSystem<AcVariableType, AcEquationType> createEquationSystem(LfNetwork lfNetwork) {
         EquationSystem<AcVariableType, AcEquationType> equationSystem = new EquationSystem<>(AcEquationType.class, lfNetwork);
@@ -141,6 +144,66 @@ class EquationArrayTest {
             int[] columnStarts = ((SparseMatrix) jacobianMatrix.getMatrix()).getColumnStart();
             assertArrayEquals(expectedRowIndices, rowIndices);
             assertArrayEquals(expectedColumnStarts, columnStarts);
+        }
+    }
+
+    /**
+     * Creates an equation system using array equations, with an additional single term added to the P equation of
+     * bus VLGEN_0. This term depends on the phase of bus VLLOAD_0, which is not a neighbor of VLGEN_0: none of the
+     * term arrays fills the corresponding cell of the jacobian matrix (it is an "independent" additional term).
+     */
+    private EquationSystem<AcVariableType, AcEquationType> createEquationSystemWithIndependentAdditionalTerm(LfNetwork lfNetwork,
+                                                                                                             boolean additionalTermActive) {
+        EquationSystem<AcVariableType, AcEquationType> equationSystem = createEquationSystemUsingArrayEquations(lfNetwork);
+        LfBus genBus = lfNetwork.getBusById("VLGEN_0");
+        LfBus loadBus = lfNetwork.getBusById("VLLOAD_0");
+        SingleEquationTerm<AcVariableType, AcEquationType> additionalTerm = equationSystem.getVariableSet()
+                .getVariable(loadBus.getNum(), AcVariableType.BUS_PHI)
+                .createTerm();
+        equationSystem.getEquationArray(AcEquationType.BUS_TARGET_P).orElseThrow()
+                .getElement(genBus.getNum())
+                .addTerm(additionalTerm);
+        additionalTerm.setActive(additionalTermActive);
+        return equationSystem;
+    }
+
+    /**
+     * An additional single term of an array equation, that is inactive when the jacobian matrix structure is built
+     * and that is activated afterward, must be taken into account when the jacobian matrix values are updated, even
+     * if it fills a cell of the matrix that is not filled by any of the term arrays.
+     */
+    @Test
+    void testInactiveIndependentAdditionalTermActivatedAfterJacobianInit() {
+        Network network = EurostagTutorialExample1Factory.create();
+        LfNetwork lfNetwork = LfNetwork.load(network, new LfNetworkLoaderImpl(), new FirstSlackBusSelector()).get(0);
+        LfBus genBus = lfNetwork.getBusById("VLGEN_0");
+        LfBus loadBus = lfNetwork.getBusById("VLLOAD_0");
+
+        // reference: the additional term is active from the beginning
+        EquationSystem<AcVariableType, AcEquationType> refEquationSystem = createEquationSystemWithIndependentAdditionalTerm(lfNetwork, true);
+        // the additional term is inactive when the jacobian matrix is built, and activated afterward
+        EquationSystem<AcVariableType, AcEquationType> equationSystem = createEquationSystemWithIndependentAdditionalTerm(lfNetwork, false);
+
+        try (var refJacobianMatrix = new JacobianMatrix<>(refEquationSystem, commonTestConfig.matrixFactory());
+             var jacobianMatrix = new JacobianMatrix<>(equationSystem, commonTestConfig.matrixFactory())) {
+            DenseMatrix refMatrix = refJacobianMatrix.getMatrix().toDense();
+
+            int row = equationSystem.getVariableSet().getVariable(loadBus.getNum(), AcVariableType.BUS_PHI).getRow();
+            int column = equationSystem.getEquationArray(AcEquationType.BUS_TARGET_P).orElseThrow()
+                    .getElement(genBus.getNum()).getColumn();
+
+            // jacobian matrix structure is built with the additional term inactive
+            assertEquals(0.0, jacobianMatrix.getMatrix().toDense().get(row, column));
+            assertEquals(1.0, refMatrix.get(row, column));
+
+            // activate the term: only jacobian matrix values are updated, not its structure
+            SingleEquationTerm<AcVariableType, AcEquationType> additionalTerm = equationSystem.getEquationArray(AcEquationType.BUS_TARGET_P).orElseThrow()
+                    .getSingleEquationTerms(genBus.getNum()).get(0);
+            additionalTerm.setActive(true);
+
+            DenseMatrix matrix = jacobianMatrix.getMatrix().toDense();
+            assertEquals(1.0, matrix.get(row, column));
+            assertEquals(refMatrix, matrix);
         }
     }
 }
