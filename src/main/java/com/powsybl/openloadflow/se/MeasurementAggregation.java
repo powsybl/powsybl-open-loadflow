@@ -70,10 +70,9 @@ public class MeasurementAggregation {
     }
 
     /**
-     * The standard deviation given to a zero injection pseudo-measurement, per unit. It is the
-     * only thing bounding how far such a bus can pull the estimate, since the relative floor
-     * below is a fraction of the reading and the reading is zero. The default matches
-     * pandapower's {@code ZERO_INJECTION_STD_DEV}.
+     * The standard deviation given to a zero injection pseudo-measurement, per unit. The relative
+     * floor has no effect on it, because that floor is a fraction of the reading and the reading
+     * is zero.
      */
     public double getZeroInjectionStandardDeviationPu() {
         return zeroInjectionStandardDeviationPu;

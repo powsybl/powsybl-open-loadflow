@@ -3,9 +3,10 @@
 An AC weighted least squares state estimator. It uses the same network model, equation terms
 and linear algebra as the load flow.
 
-The code is experimental. Its purpose is to show which parts of this repository a state
-estimator reuses, before the module split described in
-[#1525](https://github.com/powsybl/powsybl-open-loadflow/pull/1525).
+```{warning}
+The state estimator is a **beta feature** under active development. Future releases may introduce
+breaking changes without backward compatibility.
+```
 
 ## Running it
 
@@ -113,16 +114,15 @@ The accuracy of an estimate is computed with a factorization from the same solve
 `WlsSolver.factorizeGain`. The iteration and the accuracy computation therefore use the same
 linear algebra.
 
-`WlsParameters` holds two safeguards of the iteration. Their default values are those of
-pandapower:
+`WlsParameters` holds two safeguards of the iteration:
 
 - The first iteration ignores current magnitude readings. The derivative of a current magnitude
   is undefined when the current is zero, and at a flat start the current is zero in every branch
   without shunt admittance. The other readings must therefore determine the state without the
-  current readings. pandapower has the same requirement.
+  current readings.
 - A step is scaled down when its largest component exceeds 0.35, in per unit or radians. All
-  components are scaled by the same factor, so the direction of the step is kept. This prevents
-  an iteration that starts far from the solution from overshooting and diverging.
+  components are scaled by the same factor, so the direction of the step is kept. This reduces
+  the risk that an iteration started far from the solution overshoots and diverges.
 
 ## How a run can end
 
@@ -200,9 +200,9 @@ factorized gain matrix: one solve per unknown for the state, and one per measure
 the residuals. These solves are done once, after the iteration. The gain matrix is available
 through `getGainMatrix()` for a caller that needs more.
 
-## What it reuses, and what it does not
+## How it builds on the load flow
 
-The estimator reuses the following through their public API:
+The estimator uses the following classes of the load flow through their public API:
 
 - the AC flow terms and `AcEquationType` from `ac.equations`;
 - `EquationSystem`, `JacobianMatrix`, `Variable`, `VariableSet` and `StateVector` from
@@ -212,22 +212,16 @@ The estimator reuses the following through their public API:
 - `PerUnit`;
 - `Matrix` and its factories, for all linear algebra.
 
-Three changes to existing code were needed before an equation system could hold a measurement
-model. [#1559](https://github.com/powsybl/powsybl-open-loadflow/pull/1559) made two of them:
+Two points about these classes matter for a measurement model:
 
-- `JacobianMatrix` refused a non-square system. Only its LU decomposition needs a square matrix,
-  and a measurement Jacobian has more rows than columns.
-- The branch power control equations had one equation type for both ends of a branch, so the
-  two sides of a branch could not be two measured quantities.
+- A measurement Jacobian has more rows than columns. `JacobianMatrix` accepts such a system. Only
+  its LU decomposition requires a square one, and the estimator does not use it.
+- A current magnitude reading is an equation of type `BRANCH_TARGET_I1` or `BRANCH_TARGET_I2`.
+  The load flow does not create equations of these types. It attaches its current magnitude
+  terms to the branch as `Evaluable`s.
 
-The third change came with the estimator: `AcEquationType` gained `BRANCH_TARGET_I1` and
-`BRANCH_TARGET_I2`. The load flow builds current magnitude terms, but it attaches them to the
-branch as `Evaluable`s and has no equation type for them, so a current reading had no type.
-None of the three changes is specific to state estimation.
-
-The estimator builds the gain matrix `G = H^T W H` itself. `JacobianMatrix` keeps an LU
-factorization of itself. That suits a load flow, which solves with its Jacobian, but the
-estimator solves with `G`. Since `W` is diagonal, `G` is the product of `W^(1/2) H^T`, a scaled copy of the
+The estimator builds the gain matrix `G = H^T W H` itself, because the normal equations are
+solved with `G`. `W` is diagonal, so `G` is the product of `W^(1/2) H^T`, a scaled copy of the
 Jacobian, with its own transpose, computed by one `Matrix.times`. The scaled copy is built again
 at each iteration. The reason is that a dense matrix iterates only over its non-zero values, and
 a derivative that is exactly zero at a flat start is no longer zero after one step.
@@ -248,14 +242,13 @@ differs from its IIDM class:
 
 A bus without any device injects no power. By default this is entered as a reading of value zero
 with a small standard deviation. The star bus of a three-winding transformer is always such a
-bus, and pandapower always treats it this way.
+bus.
 
 Two meters that read the same quantity at the same place have the same equation and the same row
 of `H`. They differ in their value and in their standard deviation. By default
-`MeasurementAggregator` merges them by inverse variance, as pandapower does, which keeps the two
-implementations comparable. `DuplicateMeasurementPolicy` can be set to keep both readings
-instead. In both cases each reading has its own residual, and a merged reading names every
-measurement it was built from.
+`MeasurementAggregator` merges them by inverse variance. `DuplicateMeasurementPolicy` can be set
+to keep both readings instead. In both cases each reading has its own residual, and a merged
+reading names every measurement it was built from.
 
 Several meters on one device at a bus are handled differently. They are always merged by inverse
 variance into one reading of that device, before the devices are summed into the bus injection.
