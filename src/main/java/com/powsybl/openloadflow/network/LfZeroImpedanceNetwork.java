@@ -25,7 +25,6 @@ import java.util.function.BiFunction;
 public class LfZeroImpedanceNetwork {
 
     private static final double UNDEFINED_LIMIT = 1.0e6;
-    private static final double SQRT_3 = Math.sqrt(3.0);
     private static final double ASSUMED_POWER_FACTOR = 1.0;
 
     private final LfNetwork network;
@@ -125,11 +124,11 @@ public class LfZeroImpedanceNetwork {
     }
 
     private static double getMinLoadingLimit(LfBranch branch) {
-        return Math.min(getMinLoadingLimitSide(branch::getLimits1, branch.getBus1()),
-                getMinLoadingLimitSide(branch::getLimits2, branch.getBus2()));
+        return Math.min(getMinLoadingLimitSide(branch::getLimits1),
+                getMinLoadingLimitSide(branch::getLimits2));
     }
 
-    private static double getMinLoadingLimitSide(BiFunction<LimitType, LimitScalingManager, List<LfBranch.LfLimitsGroup>> limits, LfBus bus) {
+    private static double getMinLoadingLimitSide(BiFunction<LimitType, LimitScalingManager, List<LfBranch.LfLimitsGroup>> limits) {
         double min = getMinLoadingLimitGroup(limits.apply(LimitType.APPARENT_POWER, null));
         min = Math.min(min, activePowerToApparentPower(getMinLoadingLimitGroup(limits.apply(LimitType.ACTIVE_POWER, null))));
         return Math.min(min, currentToApparentPower(getMinLoadingLimitGroup(limits.apply(LimitType.CURRENT, null))));

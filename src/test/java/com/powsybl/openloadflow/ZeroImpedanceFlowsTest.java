@@ -254,27 +254,33 @@ class ZeroImpedanceFlowsTest extends AbstractLoadFlowNetworkFactory {
 
     private void assertZeroImpedanceLoop(Network network, Line l34, Line l35, Line l45, LimitType limitType, double value) {
         setDefaultLoadingLimit(l45, TwoSides.ONE, limitType, value);
-        loadFlowRunner.run(network, parameters);
+        LoadFlowResult result = loadFlowRunner.run(network, parameters);
+        assertTrue(result.isFullyConverged());
         assertLineZeroImpedanceHasZeroFlow(l35);
 
         setDefaultLoadingLimit(l35, TwoSides.ONE, limitType, value * 0.99);
-        loadFlowRunner.run(network, parameters);
+        result = loadFlowRunner.run(network, parameters);
+        assertTrue(result.isFullyConverged());
         assertLineZeroImpedanceHasZeroFlow(l34);
 
         setDefaultLoadingLimit(l34, TwoSides.ONE, limitType, value * 0.98);
-        loadFlowRunner.run(network, parameters);
+        result = loadFlowRunner.run(network, parameters);
+        assertTrue(result.isFullyConverged());
         assertLineZeroImpedanceHasZeroFlow(l45);
 
         setDefaultLoadingLimit(l45, TwoSides.TWO, limitType, value * 0.97);
-        loadFlowRunner.run(network, parameters);
+        result = loadFlowRunner.run(network, parameters);
+        assertTrue(result.isFullyConverged());
         assertLineZeroImpedanceHasZeroFlow(l35);
 
         setDefaultLoadingLimit(l35, TwoSides.TWO, limitType, value * 0.96);
-        loadFlowRunner.run(network, parameters);
+        result = loadFlowRunner.run(network, parameters);
+        assertTrue(result.isFullyConverged());
         assertLineZeroImpedanceHasZeroFlow(l34);
 
         setDefaultLoadingLimit(l34, TwoSides.TWO, limitType, value * 0.95);
-        loadFlowRunner.run(network, parameters);
+        result = loadFlowRunner.run(network, parameters);
+        assertTrue(result.isFullyConverged());
         assertLineZeroImpedanceHasZeroFlow(l45);
     }
 
