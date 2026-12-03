@@ -33,8 +33,8 @@ public record WlsParameters(int maxIterations, double tolerance, double maxStep,
         if (maxIterations < 1) {
             throw new IllegalArgumentException("Maximum iteration count must be at least 1, was " + maxIterations);
         }
-        if (tolerance <= 0) {
-            throw new IllegalArgumentException("Tolerance must be positive, was " + tolerance);
+        if (!Double.isFinite(tolerance) || tolerance <= 0) {
+            throw new IllegalArgumentException("Tolerance must be a positive finite number, was " + tolerance);
         }
         if (Double.isNaN(maxStep) || maxStep <= 0) {
             throw new IllegalArgumentException("Maximum step must be positive, was " + maxStep);

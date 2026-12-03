@@ -7,6 +7,10 @@
  */
 package com.powsybl.openloadflow.se;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.powsybl.commons.PowsyblException;
 import com.powsybl.ieeecdf.converter.IeeeCdfNetworkFactory;
 import com.powsybl.iidm.network.Line;
@@ -34,6 +38,7 @@ import com.powsybl.stateestimation.StateEstimationParameters.ZeroInjectionMode;
 import com.powsybl.stateestimation.StateEstimationResult.ComponentResult.Status;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.Optional;
@@ -350,6 +355,8 @@ class MeasurementAggregatorTest {
         load.getExtension(Measurements.class).getMeasurement("invalid").setValid(false);
 
         meter(load, "noSigma", Measurement.Type.REACTIVE_POWER, null, 12.7, Double.NaN);
+        meter(load, "infinite", Measurement.Type.ACTIVE_POWER, null, Double.POSITIVE_INFINITY, 0.3);
+        meter(load, "infiniteSigma", Measurement.Type.REACTIVE_POWER, null, 12.7, Double.POSITIVE_INFINITY);
         meter(load, "frequency", Measurement.Type.FREQUENCY, null, 50.0, 0.01);
         meter(load, "angle", Measurement.Type.ANGLE, null, -5.0, 0.1);
 
@@ -518,6 +525,57 @@ class MeasurementAggregatorTest {
         assertEquals(Math.sqrt(1 / 8.0) / PerUnit.SB, injection.sigmaPu(), 1e-12);
     }
 
+    /** The warnings logged while aggregating with these settings. */
+    private List<String> warningsOf(MeasurementAggregation settings) {
+        Logger logger = (Logger) LoggerFactory.getLogger(MeasurementAggregator.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            aggregate(settings);
+        } finally {
+            logger.detachAppender(appender);
+        }
+        return appender.list.stream()
+                .filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
+    }
+
+    @Test
+    void mergedReadingsThatDisagreeAreReported() {
+        var line = network.getLine("L1-2-1");
+        meter(line, "p1", Measurement.Type.ACTIVE_POWER, ThreeSides.ONE, 100.0, 2.0);
+        meter(line, "p2", Measurement.Type.ACTIVE_POWER, ThreeSides.ONE, 160.0, 2.0);
+
+        List<String> warnings = warningsOf(new MeasurementAggregation());
+
+        // 60 MW apart, each within 2 MW: 60 / sqrt(2^2 + 2^2)
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.get(0).contains("21.2 standard deviations"), warnings.get(0));
+    }
+
+    @Test
+    void mergedReadingsThatAgreeAreNotReported() {
+        var line = network.getLine("L1-2-1");
+        meter(line, "p1", Measurement.Type.ACTIVE_POWER, ThreeSides.ONE, 100.0, 2.0);
+        meter(line, "p2", Measurement.Type.ACTIVE_POWER, ThreeSides.ONE, 102.0, 2.0);
+
+        assertTrue(warningsOf(new MeasurementAggregation()).isEmpty());
+    }
+
+    @Test
+    void metersOnOneDeviceThatDisagreeAreReported() {
+        var load = network.getLoad("B2-L");
+        meter(load, "p1", Measurement.Type.ACTIVE_POWER, null, 21.7, 0.5);
+        meter(load, "p2", Measurement.Type.ACTIVE_POWER, null, 30.0, 0.5);
+
+        List<String> warnings = warningsOf(new MeasurementAggregation().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED));
+
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.get(0).contains(load.getId()), warnings.get(0));
+    }
+
     @Test
     void namesTheIidmMeasurementAReadingCameFrom() {
         var load = network.getLoad("B2-L");
@@ -583,6 +641,16 @@ class MeasurementAggregatorTest {
         assertEquals(1.03, voltage.valuePu(), 1e-12);
         assertTrue(voltage.sourceMeasurementIds().isEmpty(), "there is no meter to name");
         assertTrue(of(readings, AcEquationType.BUS_TARGET_P).orElseThrow().sourceMeasurementIds().isEmpty());
+    }
+
+    @Test
+    void aSettingThatIsNotAUsableNumberIsRefused() {
+        MeasurementAggregation settings = new MeasurementAggregation();
+
+        assertThrows(IllegalArgumentException.class, () -> settings.setZeroInjectionStandardDeviationPu(Double.NaN));
+        assertThrows(IllegalArgumentException.class, () -> settings.setZeroInjectionStandardDeviationPu(0));
+        assertThrows(IllegalArgumentException.class, () -> settings.setRelativeStandardDeviationFloor(Double.NaN));
+        assertThrows(IllegalArgumentException.class, () -> settings.setRelativeStandardDeviationFloor(-0.01));
     }
 
     @Test

@@ -92,8 +92,10 @@ public final class WlsResult {
     }
 
     /**
-     * The buses whose voltage angles were held fixed, one per synchronous component. Only angle
-     * differences are physical, and a DC link leaves two sides with no shared angle origin.
+     * The buses whose voltage angles were held fixed, one per synchronous component. A network
+     * whose AC parts are connected only through DC equipment has several synchronous components.
+     * The angle of a bus is relative to the reference bus of its own component, so the angles of
+     * two buses in different components cannot be compared.
      */
     public List<String> getReferenceBusIds() {
         return referenceBusIds;
@@ -176,15 +178,18 @@ public final class WlsResult {
     }
 
     /**
-     * What one meter read, what the estimate says it should have read, and how far apart those two
-     * are allowed to be.
+     * One reading compared with the value the estimated state gives for the same quantity.
      *
-     * <p>The gap itself says little, because an estimate pulled by a bad reading sits closer to it
-     * than it should. {@code normalizedResidual} divides the gap by the standard deviation the
-     * residual itself has, which accounts for that pull and makes readings of different quantities
-     * and precisions comparable. {@code redundancy} is what fraction of the gap survived: it runs
-     * from 1, where nothing else measures this quantity's neighborhood and the full error shows
-     * up, down to 0, where the estimate reproduces the reading exactly whatever it says.</p>
+     * <p>The residual is the reading minus that value. Two numbers derived from it serve bad
+     * data detection:</p>
+     * <ul>
+     *   <li>{@code normalizedResidual} is the residual divided by its own standard deviation. It
+     *       has no unit, so readings of different quantities and precisions can be compared.</li>
+     *   <li>{@code redundancy} is the share of an error in the reading that shows up in its
+     *       residual. Near 1, other readings determine the same quantity and almost the whole
+     *       error shows. At 0, no other reading does: the estimate follows the reading exactly,
+     *       the residual is zero and an error in it cannot be detected.</li>
+     * </ul>
      *
      * @param elementId the identifier of the bus or branch the meter sits on
      * @param type what the meter reads, and at which side for a branch quantity
@@ -192,13 +197,15 @@ public final class WlsResult {
      * @param value the reading, in the unit IIDM uses for the quantity
      * @param estimatedValue what the estimate says this meter should read, in the same unit
      * @param residual the reading less the estimated value, in the same unit
-     * @param standardDeviation the standard deviation of the reading, in the same unit
+     * @param standardDeviation the standard deviation the estimation used for the reading, after any
+     *                          summing, merging and floor, in the same unit
      * @param normalizedResidual the residual divided by its own standard deviation, or {@code NaN}
-     *                           where the measurement is critical
-     * @param redundancy the share of the reading's variance the residual kept, between 0 and 1,
-     *                   reported as exactly 0 below
+     *                           where the measurement is critical or the gain matrix could not be
+     *                           factorized
+     * @param redundancy the share of an error in the reading that shows up in its residual, between
+     *                   0 and 1, reported as exactly 0 below
      *                   {@link WlsStateEstimator#MINIMUM_TESTABLE_REDUNDANCY}, or {@code NaN}
-     *                   where the gain matrix could not be decomposed
+     *                   where the gain matrix could not be factorized
      */
     public record MeasurementResult(String elementId, AcEquationType type,
                                     List<String> sourceMeasurementIds, double value,

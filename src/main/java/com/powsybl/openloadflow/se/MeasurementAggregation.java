@@ -42,6 +42,11 @@ public class MeasurementAggregation {
         return this;
     }
 
+    /**
+     * What happens to readings of the same quantity at the same bus or branch side. Several meters
+     * on one device at a bus are outside this policy: they are always merged by inverse variance,
+     * before the devices are summed into the bus injection.
+     */
     public DuplicateMeasurementPolicy getDuplicateMeasurementPolicy() {
         return duplicateMeasurementPolicy;
     }
@@ -75,8 +80,8 @@ public class MeasurementAggregation {
     }
 
     public MeasurementAggregation setZeroInjectionStandardDeviationPu(double zeroInjectionStandardDeviationPu) {
-        if (zeroInjectionStandardDeviationPu <= 0) {
-            throw new IllegalArgumentException("Zero injection standard deviation must be positive, was "
+        if (!Double.isFinite(zeroInjectionStandardDeviationPu) || zeroInjectionStandardDeviationPu <= 0) {
+            throw new IllegalArgumentException("Zero injection standard deviation must be a positive finite number, was "
                     + zeroInjectionStandardDeviationPu);
         }
         this.zeroInjectionStandardDeviationPu = zeroInjectionStandardDeviationPu;
@@ -88,14 +93,17 @@ public class MeasurementAggregation {
      * Applied to each reading as it is converted, and to a bus injection once its devices are
      * summed, so two readings merged as duplicates can still land below it. Zero, the default,
      * applies no floor.
+     *
+     * <p>The floor grows with the reading, so a grossly wrong reading gets a larger standard
+     * deviation and a smaller normalized residual, which can hide it from a bad data detection.</p>
      */
     public double getRelativeStandardDeviationFloor() {
         return relativeStandardDeviationFloor;
     }
 
     public MeasurementAggregation setRelativeStandardDeviationFloor(double relativeStandardDeviationFloor) {
-        if (relativeStandardDeviationFloor < 0) {
-            throw new IllegalArgumentException("Relative standard deviation floor must not be negative: "
+        if (!Double.isFinite(relativeStandardDeviationFloor) || relativeStandardDeviationFloor < 0) {
+            throw new IllegalArgumentException("Relative standard deviation floor must be a finite number and not negative, was "
                     + relativeStandardDeviationFloor);
         }
         this.relativeStandardDeviationFloor = relativeStandardDeviationFloor;

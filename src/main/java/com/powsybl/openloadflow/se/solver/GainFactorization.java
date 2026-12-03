@@ -10,8 +10,9 @@ package com.powsybl.openloadflow.se.solver;
 import com.powsybl.math.matrix.Matrix;
 
 /**
- * A factorization of the gain matrix {@code G = H^T W H} of one linearization, which is what both
- * the iteration and the accuracy of its result solve against.
+ * The gain matrix {@code G = H^T W H} at one state, factorized so that systems {@code G x = b} can
+ * be solved. A solver uses it for the step of an iteration, and the estimator for the accuracy of
+ * the result.
  *
  * <p>A singular gain matrix is refused with a {@code MatrixException}, either when factorizing or
  * on the first solve.</p>

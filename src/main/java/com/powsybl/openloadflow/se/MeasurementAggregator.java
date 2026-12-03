@@ -51,8 +51,9 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Turns the device level readings IIDM carries into the bus and branch quantities an
- * estimator solves for.
+ * Converts the measurements IIDM attaches to equipment into the readings the estimator uses:
+ * voltage magnitudes and power injections at buses, power flows and current magnitudes at branch
+ * sides.
  *
  * <p>Readings are taken in the IIDM terminal convention, positive meaning power flowing from
  * the bus into the equipment, which is what {@code Terminal.getP()} means. A bus injection is
@@ -77,6 +78,9 @@ import java.util.stream.Collectors;
 public class MeasurementAggregator {
 
     private static final Logger LOG = LoggerFactory.getLogger(MeasurementAggregator.class);
+
+    /** Merged readings further apart than this, in standard deviations, are reported. */
+    private static final double INCONSISTENT_MERGE_THRESHOLD = 3;
 
     private final LfNetwork lfNetwork;
 
@@ -142,14 +146,14 @@ public class MeasurementAggregator {
             skip(Skipped.INVALID);
             return;
         }
-        if (Double.isNaN(reading.getValue())) {
-            LOG.warn("Ignored measurement {} on {}: value is not a number",
-                    reading.getId(), connectable.getId());
-            skip(Skipped.NOT_A_NUMBER);
+        if (!Double.isFinite(reading.getValue())) {
+            LOG.warn("Ignored measurement {} on {}: value is {}",
+                    reading.getId(), connectable.getId(), reading.getValue());
+            skip(Skipped.NOT_FINITE);
             return;
         }
         double sigma = reading.getStandardDeviation();
-        if (Double.isNaN(sigma) || sigma <= 0) {
+        if (!Double.isFinite(sigma) || sigma <= 0) {
             LOG.warn("Ignored measurement {} on {}: standard deviation is {}",
                     reading.getId(), connectable.getId(), sigma);
             skip(Skipped.BAD_STANDARD_DEVIATION);
@@ -281,6 +285,8 @@ public class MeasurementAggregator {
             skip(Skipped.INCOMPLETE_INJECTION, bucket.readingCount());
             return;
         }
+        bucket.readingsByDevice().forEach((deviceId, reading) ->
+                warnIfInconsistent(reading, key.active() ? "active power" : "reactive power", deviceId));
         summedIntoInjections += bucket.readingCount() - 1;
         // the terminal convention points into the equipment, a bus injection points out of it
         double valuePu = -bucket.sum() / PerUnit.SB;
@@ -347,14 +353,23 @@ public class MeasurementAggregator {
 
     private static LfMeasurement merged(List<LfMeasurement> group) {
         DeviceReading combined = group.stream()
-                .map(m -> new DeviceReading(m.weight() * m.valuePu(), m.weight()))
+                .map(m -> DeviceReading.of(m.valuePu(), m.sigmaPu()))
                 .reduce(DeviceReading::plus)
                 .orElseThrow();
         LfMeasurement first = group.get(0);
+        warnIfInconsistent(combined, first.type().toString(), first.element().getId());
         List<String> sourceMeasurementIds = group.stream()
                 .flatMap(m -> m.sourceMeasurementIds().stream())
                 .toList();
         return new LfMeasurement(first.type(), first.element(), combined.value(), Math.sqrt(combined.variance()), sourceMeasurementIds);
+    }
+
+    /** Merging by inverse variance assumes the readings agree, and nothing else checks that. */
+    private static void warnIfInconsistent(DeviceReading merged, String quantity, String elementId) {
+        if (merged.spread() > INCONSISTENT_MERGE_THRESHOLD) {
+            LOG.warn("Merged {} readings of {} on {} although they lie {} standard deviations apart",
+                    merged.count(), quantity, elementId, Math.round(merged.spread() * 10) / 10.0);
+        }
     }
 
     /** IIDM allows a measurement without an id. */
@@ -474,17 +489,17 @@ public class MeasurementAggregator {
         return side.getNum() <= terminals.size() ? terminals.get(side.getNum() - 1) : null;
     }
 
-    /** Why a reading did not become a measurement, counted so one line can account for a whole feed. */
+    /** Why a reading was left out. Each reason is counted for the summary logged per network. */
     private enum Skipped {
         INVALID("flagged invalid"),
-        NOT_A_NUMBER("value is not a number"),
-        BAD_STANDARD_DEVIATION("standard deviation missing or not positive"),
+        NOT_FINITE("value is not a finite number"),
+        BAD_STANDARD_DEVIATION("standard deviation is not a positive finite number"),
         UNSUPPORTED_TYPE("type not estimated"),
         NO_SIDE("no side given"),
         OUTSIDE_NETWORK("outside this network"),
         UNMODELLED_ELEMENT("element not in the network model"),
         MODELLED_AS_SHUNT("carried in the network admittance"),
-        INCOMPLETE_INJECTION("in a bus injection the policy did not allow to form");
+        INCOMPLETE_INJECTION("at a bus where not every device is metered");
 
         private final String text;
 
@@ -539,16 +554,20 @@ public class MeasurementAggregator {
                 lfNetwork, produced, readCount, detail);
     }
 
-    /** One device's reading, held as a weighted sum so that several meters combine by inverse variance. */
-    private record DeviceReading(double weightedValue, double weight) {
+    /**
+     * One device's reading, held as weighted sums so that several meters merge by inverse variance
+     * and their disagreement can be measured.
+     */
+    private record DeviceReading(double weightedValue, double weight, double weightedSquare, int count) {
 
         private static DeviceReading of(double value, double standardDeviation) {
             double weight = 1 / (standardDeviation * standardDeviation);
-            return new DeviceReading(weight * value, weight);
+            return new DeviceReading(weight * value, weight, weight * value * value, 1);
         }
 
         private DeviceReading plus(DeviceReading other) {
-            return new DeviceReading(weightedValue + other.weightedValue, weight + other.weight);
+            return new DeviceReading(weightedValue + other.weightedValue, weight + other.weight,
+                    weightedSquare + other.weightedSquare, count + other.count);
         }
 
         private double value() {
@@ -557,6 +576,19 @@ public class MeasurementAggregator {
 
         private double variance() {
             return 1 / weight;
+        }
+
+        /**
+         * How far apart the merged readings lie, in standard deviations. For two readings it is
+         * their difference over the standard deviation of that difference. Zero for a single one.
+         */
+        private double spread() {
+            if (count < 2) {
+                return 0;
+            }
+            // the weighted squared distance of the readings to their merged value, per degree of freedom
+            double chiSquare = weightedSquare - weightedValue * weightedValue / weight;
+            return Math.sqrt(Math.max(chiSquare, 0) / (count - 1));
         }
     }
 
@@ -596,8 +628,9 @@ public class MeasurementAggregator {
         }
 
         /**
-         * Several meters on one device describe that device's contribution, not the bus
-         * injection, so they combine here rather than being summed into it twice.
+         * Several meters on one device read the same power, so they are merged by inverse variance
+         * into one reading of that device before the devices are summed. The duplicate measurement
+         * policy does not apply to them.
          */
         private void add(String deviceId, String measurementId, double value, double standardDeviation) {
             readingCount++;
@@ -609,6 +642,10 @@ public class MeasurementAggregator {
 
         private List<String> sourceMeasurementIds() {
             return sourceMeasurementIds;
+        }
+
+        private Map<String, DeviceReading> readingsByDevice() {
+            return readingsByDevice;
         }
 
         private int readingCount() {

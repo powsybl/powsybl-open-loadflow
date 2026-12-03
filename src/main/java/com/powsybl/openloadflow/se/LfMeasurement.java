@@ -53,8 +53,11 @@ public record LfMeasurement(AcEquationType type, LfElement element, double value
         if (element.getType() != type.getElementType()) {
             throw new IllegalArgumentException(type + " cannot be measured on " + element.getType() + " " + element.getId());
         }
-        if (sigmaPu <= 0) {
-            throw new IllegalArgumentException("LfMeasurement standard deviation must be positive, was " + sigmaPu);
+        if (!Double.isFinite(valuePu)) {
+            throw new IllegalArgumentException("LfMeasurement value must be a finite number, was " + valuePu);
+        }
+        if (!Double.isFinite(sigmaPu) || sigmaPu <= 0) {
+            throw new IllegalArgumentException("LfMeasurement standard deviation must be a positive finite number, was " + sigmaPu);
         }
     }
 

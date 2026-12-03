@@ -255,8 +255,9 @@ public final class WlsProblem {
     /**
      * A bus whose angle is an unknown that no reading ties to a reference bus. Readings couple the
      * buses whose variables they share. A coupled group without a reference bus can shift all its
-     * angles together and change no reading, and a numerical decomposition does not reliably
-     * refuse the singular gain matrix that makes.
+     * angles together without changing any reading, which makes the gain matrix singular. Round-off
+     * can let a numerical factorization of it succeed anyway, so this method detects the case
+     * before any factorization, from which readings share variables.
      */
     public Optional<LfBus> findBusWithUnpinnedAngle() {
         int[] group = new int[network.getBuses().size()];

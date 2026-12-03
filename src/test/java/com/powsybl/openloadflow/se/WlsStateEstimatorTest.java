@@ -46,6 +46,7 @@ import com.powsybl.openloadflow.network.impl.Networks;
 import com.powsybl.openloadflow.network.util.PreviousValueVoltageInitializer;
 import com.powsybl.openloadflow.network.util.UniformValueVoltageInitializer;
 import com.powsybl.openloadflow.se.solver.GainFactorization;
+import com.powsybl.openloadflow.se.solver.GaussNewtonFactory;
 import com.powsybl.openloadflow.se.solver.LuGainFactorization;
 import com.powsybl.openloadflow.se.solver.WlsParameters;
 import com.powsybl.openloadflow.se.solver.WlsProblem;
@@ -282,6 +283,22 @@ class WlsStateEstimatorTest {
     }
 
     @Test
+    void refusesAReadingThatIsNotAFiniteNumber() {
+        LfBus bus = lfNetwork.getBuses().get(0);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> LfMeasurement.of(AcEquationType.BUS_TARGET_V, bus, Double.NaN, 0.01));
+        assertThrows(IllegalArgumentException.class,
+                () -> LfMeasurement.of(AcEquationType.BUS_TARGET_V, bus, Double.POSITIVE_INFINITY, 0.01));
+        assertThrows(IllegalArgumentException.class,
+                () -> LfMeasurement.of(AcEquationType.BUS_TARGET_V, bus, 1, Double.NaN));
+        assertThrows(IllegalArgumentException.class,
+                () -> LfMeasurement.of(AcEquationType.BUS_TARGET_V, bus, 1, Double.POSITIVE_INFINITY));
+        assertThrows(IllegalArgumentException.class,
+                () -> LfMeasurement.of(AcEquationType.BUS_TARGET_V, bus, 1, 0));
+    }
+
+    @Test
     void countsBothShuntContributionsInABusInjection() {
         Network network = ShuntNetworkFactory.create();
         ShuntCompensator shunt = network.getShuntCompensator("SHUNT");
@@ -399,6 +416,39 @@ class WlsStateEstimatorTest {
         assertEquals(sum, result.getObjectiveFunctionValue(), 1e-6 * sum,
                 "the objective function is what a chi-square test reads, so it must be the sum of"
                         + " exactly the residuals reported");
+    }
+
+    @Test
+    void reportsTheObjectiveTheSolverComputesAtTheFinalState() {
+        WlsProblem[] problem = new WlsProblem[1];
+        GaussNewtonFactory gaussNewton = new GaussNewtonFactory();
+        WlsSolverFactory remembering = new WlsSolverFactory() {
+            @Override
+            public String getName() {
+                return gaussNewton.getName();
+            }
+
+            @Override
+            public WlsSolver create(WlsProblem created, JacobianMatrix<AcVariableType, AcEquationType> jacobian,
+                                    WlsParameters parameters) {
+                problem[0] = created;
+                return gaussNewton.create(created, jacobian, parameters);
+            }
+        };
+        List<LfMeasurement> measurements = moveOneReading(
+                withNoiseFreeValues(describeRedundantMeterSet()), 1, 20);
+        WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, measurements, new SparseMatrixFactory(), remembering);
+        estimator.init(new UniformValueVoltageInitializer());
+
+        WlsResult result = estimator.estimate();
+
+        // the solver evaluates its objective before each step, so its own last value is one step behind
+        double atTheFinalState = problem[0].objective(problem[0].residuals());
+        assertTrue(result.isConverged());
+        assertTrue(atTheFinalState > 0, "a reading moved off the true state must leave a residual behind");
+        assertEquals(atTheFinalState, result.getObjectiveFunctionValue(), 1e-9 * atTheFinalState,
+                "the estimator adds its objective up from the residuals it reports, in other units than"
+                        + " the solver's, and the two must agree at the same state");
     }
 
     @Test
@@ -917,6 +967,14 @@ class WlsStateEstimatorTest {
                 "divergence must be caught rather than left to exhaust the iteration cap, was "
                         + result.getIterationCount());
         assertTrue(result.getStatusText().contains("diverging"), result.getStatusText());
+    }
+
+    @Test
+    void refusesSolverSettingsItCannotIterateWith() {
+        assertThrows(IllegalArgumentException.class, () -> new WlsParameters(0, 1e-6));
+        assertThrows(IllegalArgumentException.class, () -> new WlsParameters(30, Double.NaN));
+        assertThrows(IllegalArgumentException.class, () -> new WlsParameters(30, Double.POSITIVE_INFINITY));
+        assertThrows(IllegalArgumentException.class, () -> new WlsParameters(30, 1e-6, Double.NaN, true));
     }
 
     @Test

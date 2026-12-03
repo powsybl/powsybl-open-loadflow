@@ -125,9 +125,10 @@ than lumped together, because they call for different things from whoever reads 
   iteration says nothing, but a run walking away from the answer is worth stopping and worth
   telling apart from one that merely ran slowly. A derivative, a residual or a state update
   that is not a finite number ends the run the same way;
-- `DID_NOT_CONVERGE` when the iteration cap arrives with the fit still improving. The
-  accuracy of the estimate survives that, since it follows from where the meters are rather
-  than from how far the iteration got.
+- `DID_NOT_CONVERGE` when the iteration cap arrives before the tolerance is met and the run
+  was not stopped as diverging. The fit need not be improving at that point, since an iteration
+  that gets worse once and then recovers is not stopped. The accuracy of the estimate survives
+  that, since it follows from where the meters are rather than from how far the iteration got.
 
 `getStatusText()` says why a run ended `UNOBSERVABLE` or `FAILED` and is empty otherwise.
 
@@ -220,3 +221,15 @@ and differ in what they read and how far each is trusted. `MeasurementAggregator
 by inverse variance before that point, which is what pandapower does and what keeps the two
 implementations comparable, and `DuplicateMeasurementPolicy` can be set to keep both instead.
 Either way each reading keeps its own residual, and a merged one names every meter behind it.
+
+Several meters on one device at a bus are a different case. They are always merged by inverse
+variance into one reading of that device before the devices are summed into the bus injection,
+whatever the policy says.
+
+Merging assumes the readings agree. A warning is logged when merged readings lie more than three
+standard deviations apart, since the merged value then sits between them with a smaller standard
+deviation than either.
+
+A relative standard deviation floor grows with the reading it applies to. A grossly wrong reading
+therefore gets a larger standard deviation and a smaller normalized residual, which can hide it
+from a bad data detection.

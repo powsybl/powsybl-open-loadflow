@@ -13,7 +13,7 @@ package com.powsybl.openloadflow.se.solver;
 public enum WlsSolverStatus {
     /** The iteration met the tolerance. */
     CONVERGED,
-    /** The iteration reached its cap with the fit still improving. */
+    /** The iteration reached its cap before meeting the tolerance, without being stopped as diverging. */
     MAX_ITERATION_REACHED,
     /** The gain matrix could not be factorized: the readings leave the state undetermined. */
     SINGULAR_GAIN_MATRIX,
