@@ -28,6 +28,7 @@ import com.powsybl.openloadflow.dc.equations.DcVariableType;
 import com.powsybl.openloadflow.dc.fastdc.ComputedContingencyElement;
 import com.powsybl.openloadflow.dc.fastdc.ComputedElement;
 import com.powsybl.openloadflow.dc.fastdc.ComputedHvdcAcEmulationElement;
+import com.powsybl.openloadflow.dc.fastdc.ComputedSwitchBranchElement;
 import com.powsybl.openloadflow.dc.fastdc.ConnectivityBreakAnalysis;
 import com.powsybl.openloadflow.dc.fastdc.WoodburyEngine;
 import com.powsybl.openloadflow.graph.GraphConnectivityFactory;
@@ -244,11 +245,17 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
         // dedup action elements by their LF element: an operator strategy may reference the same action more than
         // once (e.g. a line reconnection that closes a breaker at each end both convert to the same branch action),
         // which would otherwise put two identical rows in the Woodbury matrix and make it singular
+        // an action opening a branch already lost by the contingency changes nothing: its element is skipped, as the
+        // same branch opened twice (as a contingency element and as an action element) would give a singular Woodbury
+        // interaction matrix
+        Set<String> contingencyBranchIds = contingency != null ? contingency.getBranchIdsToOpen().keySet() : Collections.emptySet();
         List<ComputedElement> actionElements = actions.stream()
                 .map(actionElementByLfAction::get)
                 .filter(Objects::nonNull)
                 .flatMap(Collection::stream)
                 .filter(actionElement -> !elementsToReconnect.contains(actionElement.getLfElement().getId()))
+                .filter(actionElement -> !(actionElement instanceof ComputedSwitchBranchElement switchElement && !switchElement.isEnabled()
+                        && contingencyBranchIds.contains(actionElement.getLfElement().getId())))
                 .collect(Collectors.toMap(ComputedElement::getLfElement, e -> e, (a, b) -> a, LinkedHashMap::new))
                 .values().stream().toList();
 

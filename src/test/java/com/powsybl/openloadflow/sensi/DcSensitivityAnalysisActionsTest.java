@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -1197,5 +1198,51 @@ class DcSensitivityAnalysisActionsTest extends AbstractSensitivityAnalysisTest {
                     SensitivityVariableType.INJECTION_ACTIVE_POWER), LoadFlowAssert.DELTA_SENSITIVITY_VALUE);
         }
         NetworkCache.DC_SENSI_INSTANCE.clear();
+    }
+
+    /**
+     * An action opening a branch which is already lost by the contingency changes nothing: same results as the
+     * contingency alone.
+     */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void testActionOpeningTheContingencyBranch(boolean dc) {
+        Network network = FourBusNetworkFactory.create();
+        SensitivityAnalysisParameters sensiParameters = createParameters(dc, "b1_vl_0", true)
+                .setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.CONTINGENCIES_AND_OPERATOR_STRATEGIES);
+        sensiParameters.getLoadFlowParameters().setBalanceType(LoadFlowParameters.BalanceType.PROPORTIONAL_TO_GENERATION_P_MAX);
+        List<Contingency> contingencies = List.of(new Contingency("l14", new BranchContingency("l14")));
+        List<SensitivityFactor> factors = createFactorMatrix(List.of(network.getGenerator("g2")), network.getBranchStream().toList());
+        List<OperatorStrategy> operatorStrategies = List.of(
+                new OperatorStrategy("open l14", ContingencyContext.specificContingency("l14"), new TrueCondition(), List.of("open l14")),
+                new OperatorStrategy("open l14 and l23", ContingencyContext.specificContingency("l14"), new TrueCondition(), List.of("open l14", "open l23")));
+        List<Action> actions = List.of(new TerminalsConnectionAction("open l14", "l14", true), new TerminalsConnectionAction("open l23", "l23", true));
+        SensitivityAnalysisResult result = sensiRunner.run(network, factors, new SensitivityAnalysisRunParameters()
+                .setContingencies(contingencies)
+                .setParameters(sensiParameters)
+                .setOperatorStrategies(operatorStrategies)
+                .setActions(actions));
+        // reference: the same action list without the action on the contingency branch
+        SensitivityAnalysisResult refResult = sensiRunner.run(network, factors, new SensitivityAnalysisRunParameters()
+                .setContingencies(contingencies)
+                .setParameters(sensiParameters)
+                .setOperatorStrategies(List.of(new OperatorStrategy("open l23", ContingencyContext.specificContingency("l14"), new TrueCondition(), List.of("open l23"))))
+                .setActions(actions));
+
+        SensitivityState contingencyState = SensitivityState.postContingency("l14");
+        Map<SensitivityState, SensitivityState> expectedStateByState = Map.of(
+                new SensitivityState("l14", "open l14"), contingencyState,
+                new SensitivityState("l14", "open l14 and l23"), new SensitivityState("l14", "open l23"));
+        expectedStateByState.forEach((state, expectedState) -> {
+            SensitivityAnalysisResult expected = expectedState == contingencyState ? result : refResult;
+            for (SensitivityFactor factor : factors) {
+                assertEquals(expected.getFunctionReferenceValue(expectedState, factor.getFunctionId(), factor.getFunctionType()),
+                        result.getFunctionReferenceValue(state, factor.getFunctionId(), factor.getFunctionType()),
+                        LoadFlowAssert.DELTA_POWER, state + " " + factor.getFunctionId());
+                assertEquals(expected.getSensitivityValue(expectedState, factor.getVariableId(), factor.getFunctionId(), factor.getFunctionType(), factor.getVariableType()),
+                        result.getSensitivityValue(state, factor.getVariableId(), factor.getFunctionId(), factor.getFunctionType(), factor.getVariableType()),
+                        LoadFlowAssert.DELTA_SENSITIVITY_VALUE, state + " " + factor.getFunctionId());
+            }
+        });
     }
 }
