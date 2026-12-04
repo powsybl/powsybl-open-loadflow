@@ -7,14 +7,16 @@
  */
 package com.powsybl.openloadflow.network;
 
-import com.fasterxml.jackson.core.JsonFactory;
-import com.fasterxml.jackson.core.JsonGenerator;
+import com.powsybl.commons.json.JsonUtil;
 import com.powsybl.loadflow.LoadFlowParameters;
+import tools.jackson.core.JsonGenerator;
+import tools.jackson.databind.json.JsonMapper;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.io.Writer;
-import java.util.*;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
@@ -271,24 +273,21 @@ public class LfContingency {
 
     public void writeJson(Writer writer) {
         Objects.requireNonNull(writer);
-        try (JsonGenerator jsonGenerator = new JsonFactory()
-                .createGenerator(writer)
-                .useDefaultPrettyPrinter()) {
+        JsonMapper mapper = JsonUtil.createJsonMapper();
+        try (JsonGenerator jsonGenerator = mapper.writerWithDefaultPrettyPrinter().createGenerator(writer)) {
             jsonGenerator.writeStartObject();
 
-            jsonGenerator.writeStringField("id", id);
+            jsonGenerator.writeStringProperty("id", id);
 
-            jsonGenerator.writeFieldName("buses");
+            jsonGenerator.writeName("buses");
             int[] sortedBuses = disabledNetwork.getBuses().stream().mapToInt(LfBus::getNum).sorted().toArray();
             jsonGenerator.writeArray(sortedBuses, 0, sortedBuses.length);
 
-            jsonGenerator.writeFieldName("branches");
+            jsonGenerator.writeName("branches");
             int[] sortedBranches = disabledNetwork.getBranches().stream().mapToInt(LfBranch::getNum).sorted().toArray();
             jsonGenerator.writeArray(sortedBranches, 0, sortedBranches.length);
 
             jsonGenerator.writeEndObject();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
         }
     }
 }

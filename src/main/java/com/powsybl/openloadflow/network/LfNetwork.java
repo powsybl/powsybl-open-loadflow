@@ -7,12 +7,9 @@
  */
 package com.powsybl.openloadflow.network;
 
-import com.fasterxml.jackson.core.JsonFactory;
-import com.fasterxml.jackson.core.JsonGenerator;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.Stopwatch;
 import com.powsybl.commons.PowsyblException;
+import com.powsybl.commons.json.JsonUtil;
 import com.powsybl.commons.report.ReportNode;
 import com.powsybl.openloadflow.graph.GraphConnectivity;
 import com.powsybl.openloadflow.graph.GraphConnectivityFactory;
@@ -20,6 +17,9 @@ import com.powsybl.openloadflow.network.util.NetworkReports;
 import com.powsybl.openloadflow.util.PerUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.core.JsonGenerator;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -513,126 +513,126 @@ public class LfNetwork extends AbstractPropertyBag implements PropertyBag, LfEle
         }
     }
 
-    private void writeJson(LfBus bus, JsonGenerator jsonGenerator) throws IOException {
-        jsonGenerator.writeStringField("id", bus.getId());
-        jsonGenerator.writeNumberField("num", bus.getNum());
+    private void writeJson(LfBus bus, JsonGenerator jsonGenerator) {
+        jsonGenerator.writeStringProperty("id", bus.getId());
+        jsonGenerator.writeNumberProperty("num", bus.getNum());
         if (bus.isDisabled()) {
-            jsonGenerator.writeBooleanField(JSON_DISABLED, true);
+            jsonGenerator.writeBooleanProperty(JSON_DISABLED, true);
         }
         if (bus.getGenerationTargetQ() != 0 || bus.isGenerationTargetQFrozen()) {
-            jsonGenerator.writeNumberField("generationTargetQ", bus.getGenerationTargetQ());
+            jsonGenerator.writeNumberProperty("generationTargetQ", bus.getGenerationTargetQ());
         }
         if (bus.isGenerationTargetQFrozen()) {
-            jsonGenerator.writeBooleanField("generationTargetQFrozen", true);
+            jsonGenerator.writeBooleanProperty("generationTargetQFrozen", true);
         }
-        jsonGenerator.writeBooleanField(JSON_GENERATOR_VOLTAGE_CONTROL_ENABLED, bus.isGeneratorVoltageControlEnabled());
-        jsonGenerator.writeBooleanField(JSON_GENERATOR_REACTIVE_POWER_CONTROL_ENABLED, bus.isGeneratorReactivePowerControlEnabled());
+        jsonGenerator.writeBooleanProperty(JSON_GENERATOR_VOLTAGE_CONTROL_ENABLED, bus.isGeneratorVoltageControlEnabled());
+        jsonGenerator.writeBooleanProperty(JSON_GENERATOR_REACTIVE_POWER_CONTROL_ENABLED, bus.isGeneratorReactivePowerControlEnabled());
         if (bus.getQLimitType().isPresent()) {
-            jsonGenerator.writeStringField(JSON_Q_LIMIT_TYPE, bus.getQLimitType().orElseThrow().name());
+            jsonGenerator.writeStringProperty(JSON_Q_LIMIT_TYPE, bus.getQLimitType().orElseThrow().name());
         }
         if (bus.getLoadTargetP() != 0) {
-            jsonGenerator.writeNumberField("loadTargetP", bus.getLoadTargetP());
+            jsonGenerator.writeNumberProperty("loadTargetP", bus.getLoadTargetP());
         }
         if (bus.getLoadTargetQ() != 0) {
-            jsonGenerator.writeNumberField("loadTargetQ", bus.getLoadTargetQ());
+            jsonGenerator.writeNumberProperty("loadTargetQ", bus.getLoadTargetQ());
         }
         writeGeneratorVoltageControlJson(bus, jsonGenerator);
         if (!Double.isNaN(bus.getV())) {
-            jsonGenerator.writeNumberField("v", bus.getV());
+            jsonGenerator.writeNumberProperty("v", bus.getV());
         }
         if (!Double.isNaN(bus.getAngle())) {
-            jsonGenerator.writeNumberField(JSON_ANGLE, bus.getAngle());
+            jsonGenerator.writeNumberProperty(JSON_ANGLE, bus.getAngle());
         }
     }
 
-    private void writeGeneratorVoltageControlJson(LfBus bus, JsonGenerator jsonGenerator) throws IOException {
+    private void writeGeneratorVoltageControlJson(LfBus bus, JsonGenerator jsonGenerator) {
         Optional<GeneratorVoltageControl> vcOpt = bus.getGeneratorVoltageControl();
         if (vcOpt.isEmpty() || !bus.isGeneratorVoltageControlEnabled()) {
             return;
         }
         GeneratorVoltageControl vc = vcOpt.orElseThrow();
         if (vc.getControlledBus() != bus) {
-            jsonGenerator.writeNumberField("remoteControlTargetBus", vc.getControlledBus().getNum());
+            jsonGenerator.writeNumberProperty("remoteControlTargetBus", vc.getControlledBus().getNum());
         }
-        jsonGenerator.writeNumberField("targetV", vc.getTargetValue());
+        jsonGenerator.writeNumberProperty("targetV", vc.getTargetValue());
     }
 
-    private void writeJson(LfBranch branch, JsonGenerator jsonGenerator) throws IOException {
-        jsonGenerator.writeStringField("id", branch.getId());
-        jsonGenerator.writeNumberField("num", branch.getNum());
+    private void writeJson(LfBranch branch, JsonGenerator jsonGenerator) {
+        jsonGenerator.writeStringProperty("id", branch.getId());
+        jsonGenerator.writeNumberProperty("num", branch.getNum());
         LfBus bus1 = branch.getBus1();
         LfBus bus2 = branch.getBus2();
         if (bus1 != null) {
-            jsonGenerator.writeNumberField("num1", bus1.getNum());
+            jsonGenerator.writeNumberProperty("num1", bus1.getNum());
         }
         if (bus2 != null) {
-            jsonGenerator.writeNumberField("num2", bus2.getNum());
+            jsonGenerator.writeNumberProperty("num2", bus2.getNum());
         }
         writePiModelJson(branch.getPiModel(), jsonGenerator);
         if (branch.isPhaseController()) {
-            jsonGenerator.writeBooleanField(JSON_PHASE_CONTROL_ENABLED, branch.isPhaseControlEnabled());
+            jsonGenerator.writeBooleanProperty(JSON_PHASE_CONTROL_ENABLED, branch.isPhaseControlEnabled());
         }
         if (branch.isVoltageController()) {
-            jsonGenerator.writeBooleanField(JSON_VOLTAGE_CONTROL_ENABLED, branch.isVoltageControlEnabled());
+            jsonGenerator.writeBooleanProperty(JSON_VOLTAGE_CONTROL_ENABLED, branch.isVoltageControlEnabled());
         }
         if (branch.isDisconnectionAllowedSide1()) {
-            jsonGenerator.writeBooleanField(JSON_CONNECTED_SIDE_1, branch.isConnectedSide1());
+            jsonGenerator.writeBooleanProperty(JSON_CONNECTED_SIDE_1, branch.isConnectedSide1());
         }
         if (branch.isDisconnectionAllowedSide2()) {
-            jsonGenerator.writeBooleanField(JSON_CONNECTED_SIDE_2, branch.isConnectedSide2());
+            jsonGenerator.writeBooleanProperty(JSON_CONNECTED_SIDE_2, branch.isConnectedSide2());
         }
         if (branch.isDisabled()) {
-            jsonGenerator.writeBooleanField(JSON_DISABLED, true);
+            jsonGenerator.writeBooleanProperty(JSON_DISABLED, true);
         }
         writeDiscretePhaseControlJson(branch, jsonGenerator);
     }
 
-    private void writePiModelJson(PiModel piModel, JsonGenerator jsonGenerator) throws IOException {
-        jsonGenerator.writeNumberField("r", piModel.getR());
-        jsonGenerator.writeNumberField("x", piModel.getX());
+    private void writePiModelJson(PiModel piModel, JsonGenerator jsonGenerator) {
+        jsonGenerator.writeNumberProperty("r", piModel.getR());
+        jsonGenerator.writeNumberProperty("x", piModel.getX());
         if (piModel.getG1() != 0) {
-            jsonGenerator.writeNumberField("g1", piModel.getG1());
+            jsonGenerator.writeNumberProperty("g1", piModel.getG1());
         }
         if (piModel.getG2() != 0) {
-            jsonGenerator.writeNumberField("g2", piModel.getG2());
+            jsonGenerator.writeNumberProperty("g2", piModel.getG2());
         }
         if (piModel.getB1() != 0) {
-            jsonGenerator.writeNumberField("b1", piModel.getB1());
+            jsonGenerator.writeNumberProperty("b1", piModel.getB1());
         }
         if (piModel.getB2() != 0) {
-            jsonGenerator.writeNumberField("b2", piModel.getB2());
+            jsonGenerator.writeNumberProperty("b2", piModel.getB2());
         }
         if (piModel.getR1() != 1) {
-            jsonGenerator.writeNumberField("r1", piModel.getR1());
+            jsonGenerator.writeNumberProperty("r1", piModel.getR1());
         }
         if (piModel.getA1() != 0) {
-            jsonGenerator.writeNumberField("a1", piModel.getA1());
+            jsonGenerator.writeNumberProperty("a1", piModel.getA1());
         }
         if (piModel instanceof PiModelArray piModelArray) {
-            jsonGenerator.writeNumberField(JSON_TAP_POSITION, piModelArray.getTapPosition());
+            jsonGenerator.writeNumberProperty(JSON_TAP_POSITION, piModelArray.getTapPosition());
             if (!Double.isNaN(piModelArray.getModifiedA1())) {
-                jsonGenerator.writeNumberField("modifiedA1", piModelArray.getModifiedA1());
+                jsonGenerator.writeNumberProperty("modifiedA1", piModelArray.getModifiedA1());
             }
             if (!Double.isNaN(piModelArray.getModifiedR1())) {
-                jsonGenerator.writeNumberField("modifiedR1", piModelArray.getModifiedR1());
+                jsonGenerator.writeNumberProperty("modifiedR1", piModelArray.getModifiedR1());
             }
         }
     }
 
-    private void writeDiscretePhaseControlJson(LfBranch branch, JsonGenerator jsonGenerator) throws IOException {
+    private void writeDiscretePhaseControlJson(LfBranch branch, JsonGenerator jsonGenerator) {
         Optional<TransformerPhaseControl> dpcOpt = branch.getPhaseControl().filter(dpc -> branch.isPhaseController());
         if (dpcOpt.isEmpty()) {
             return;
         }
         TransformerPhaseControl dpc = dpcOpt.orElseThrow();
-        jsonGenerator.writeFieldName("discretePhaseControl");
+        jsonGenerator.writeName("discretePhaseControl");
         jsonGenerator.writeStartObject();
-        jsonGenerator.writeStringField("controller", dpc.getControllerBranch().getId());
-        jsonGenerator.writeStringField("controlled", dpc.getControlledBranch().getId());
-        jsonGenerator.writeStringField("mode", dpc.getMode().name());
-        jsonGenerator.writeStringField("unit", dpc.getUnit().name());
-        jsonGenerator.writeStringField("controlledSide", dpc.getControlledSide().name());
-        jsonGenerator.writeNumberField("targetValue", dpc.getTargetValue());
+        jsonGenerator.writeStringProperty("controller", dpc.getControllerBranch().getId());
+        jsonGenerator.writeStringProperty("controlled", dpc.getControlledBranch().getId());
+        jsonGenerator.writeStringProperty("mode", dpc.getMode().name());
+        jsonGenerator.writeStringProperty("unit", dpc.getUnit().name());
+        jsonGenerator.writeStringProperty("controlledSide", dpc.getControlledSide().name());
+        jsonGenerator.writeNumberProperty("targetValue", dpc.getTargetValue());
         jsonGenerator.writeEndObject();
     }
 
@@ -640,57 +640,53 @@ public class LfNetwork extends AbstractPropertyBag implements PropertyBag, LfEle
         if (shunt == null) {
             return;
         }
-        try {
-            jsonGenerator.writeFieldName(fieldName);
-            jsonGenerator.writeStartObject();
-            writeJson(shunt, jsonGenerator);
-            jsonGenerator.writeEndObject();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        jsonGenerator.writeName(fieldName);
+        jsonGenerator.writeStartObject();
+        writeJson(shunt, jsonGenerator);
+        jsonGenerator.writeEndObject();
     }
 
-    private void writeJson(LfShunt shunt, JsonGenerator jsonGenerator) throws IOException {
-        jsonGenerator.writeStringField("id", shunt.getId());
-        jsonGenerator.writeNumberField("num", shunt.getNum());
-        jsonGenerator.writeNumberField("b", shunt.getB());
+    private void writeJson(LfShunt shunt, JsonGenerator jsonGenerator) {
+        jsonGenerator.writeStringProperty("id", shunt.getId());
+        jsonGenerator.writeNumberProperty("num", shunt.getNum());
+        jsonGenerator.writeNumberProperty("b", shunt.getB());
         if (shunt.getG() != 0) {
-            jsonGenerator.writeNumberField("g", shunt.getG());
+            jsonGenerator.writeNumberProperty("g", shunt.getG());
         }
         if (shunt.hasVoltageControlCapability()) {
-            jsonGenerator.writeBooleanField(JSON_VOLTAGE_CONTROL_ENABLED, shunt.isVoltageControlEnabled());
+            jsonGenerator.writeBooleanProperty(JSON_VOLTAGE_CONTROL_ENABLED, shunt.isVoltageControlEnabled());
         }
     }
 
-    private void writeJson(LfGenerator generator, JsonGenerator jsonGenerator) throws IOException {
-        jsonGenerator.writeStringField("id", generator.getId());
-        jsonGenerator.writeNumberField(JSON_TARGET_P, generator.getTargetP());
-        jsonGenerator.writeNumberField(JSON_INITIAL_TARGET_P, generator.getInitialTargetP());
+    private void writeJson(LfGenerator generator, JsonGenerator jsonGenerator) {
+        jsonGenerator.writeStringProperty("id", generator.getId());
+        jsonGenerator.writeNumberProperty(JSON_TARGET_P, generator.getTargetP());
+        jsonGenerator.writeNumberProperty(JSON_INITIAL_TARGET_P, generator.getInitialTargetP());
         if (!Double.isNaN(generator.getTargetQ())) {
-            jsonGenerator.writeNumberField(JSON_TARGET_Q, generator.getTargetQ());
+            jsonGenerator.writeNumberProperty(JSON_TARGET_Q, generator.getTargetQ());
         }
-        jsonGenerator.writeStringField(JSON_CONTROL_TYPE, generator.getGeneratorControlType().name());
-        jsonGenerator.writeBooleanField(JSON_PARTICIPATING, generator.isParticipating());
+        jsonGenerator.writeStringProperty(JSON_CONTROL_TYPE, generator.getGeneratorControlType().name());
+        jsonGenerator.writeBooleanProperty(JSON_PARTICIPATING, generator.isParticipating());
         if (generator.isDisabled()) {
-            jsonGenerator.writeBooleanField(JSON_DISABLED, true);
+            jsonGenerator.writeBooleanProperty(JSON_DISABLED, true);
         }
-        jsonGenerator.writeNumberField("minP", generator.getMinP());
-        jsonGenerator.writeNumberField("maxP", generator.getMaxP());
-        jsonGenerator.writeNumberField("minTargetP", generator.getMinTargetP());
-        jsonGenerator.writeNumberField("maxTargetP", generator.getMaxTargetP());
+        jsonGenerator.writeNumberProperty("minP", generator.getMinP());
+        jsonGenerator.writeNumberProperty("maxP", generator.getMaxP());
+        jsonGenerator.writeNumberProperty("minTargetP", generator.getMinTargetP());
+        jsonGenerator.writeNumberProperty("maxTargetP", generator.getMaxTargetP());
     }
 
-    private void writeJson(LfLoad load, JsonGenerator jsonGenerator) throws IOException {
-        jsonGenerator.writeNumberField(JSON_TARGET_P, load.getTargetP());
-        jsonGenerator.writeNumberField(JSON_TARGET_Q, load.getTargetQ());
-        jsonGenerator.writeNumberField(JSON_ABS_VARIABLE_TARGET_P, load.getAbsVariableTargetP());
+    private void writeJson(LfLoad load, JsonGenerator jsonGenerator) {
+        jsonGenerator.writeNumberProperty(JSON_TARGET_P, load.getTargetP());
+        jsonGenerator.writeNumberProperty(JSON_TARGET_Q, load.getTargetQ());
+        jsonGenerator.writeNumberProperty(JSON_ABS_VARIABLE_TARGET_P, load.getAbsVariableTargetP());
         List<String> disabledLoadIds = load.getOriginalLoadsDisablingStatus().entrySet().stream()
                 .filter(Map.Entry::getValue)
                 .map(Map.Entry::getKey)
                 .sorted()
                 .toList();
         if (!disabledLoadIds.isEmpty()) {
-            jsonGenerator.writeFieldName("disabledLoadIds");
+            jsonGenerator.writeName("disabledLoadIds");
             jsonGenerator.writeStartArray();
             for (String id : disabledLoadIds) {
                 jsonGenerator.writeString(id);
@@ -702,9 +698,8 @@ public class LfNetwork extends AbstractPropertyBag implements PropertyBag, LfEle
     public void writeJson(Writer writer) {
         Objects.requireNonNull(writer);
         updateSlackBusesAndReferenceBus();
-        try (JsonGenerator jsonGenerator = new JsonFactory()
-                .createGenerator(writer)
-                .useDefaultPrettyPrinter()) {
+        JsonMapper mapper = JsonUtil.createJsonMapper();
+        try (JsonGenerator jsonGenerator = mapper.writerWithDefaultPrettyPrinter().createGenerator(writer)) {
             jsonGenerator.writeStartObject();
             writeArrayJson(jsonGenerator, "buses", sortedById(busesById.values(), LfBus::getId), this::writeBusJson);
             writeArrayJson(jsonGenerator, "branches", sortedById(branches, LfBranch::getId), this::writeJson);
@@ -734,7 +729,7 @@ public class LfNetwork extends AbstractPropertyBag implements PropertyBag, LfEle
         if (elements.isEmpty()) {
             return;
         }
-        jsonGenerator.writeFieldName(fieldName);
+        jsonGenerator.writeName(fieldName);
         jsonGenerator.writeStartArray();
         for (T element : elements) {
             jsonGenerator.writeStartObject();
@@ -753,37 +748,37 @@ public class LfNetwork extends AbstractPropertyBag implements PropertyBag, LfEle
         writeArrayJson(jsonGenerator, "loads", bus.getLoads(), this::writeJson);
     }
 
-    private void writeDcBusJson(LfDcBus dcBus, JsonGenerator jsonGenerator) throws IOException {
-        jsonGenerator.writeStringField("id", dcBus.getId());
-        jsonGenerator.writeNumberField("v", dcBus.getV());
-        jsonGenerator.writeBooleanField(JSON_DISABLED, dcBus.isDisabled());
+    private void writeDcBusJson(LfDcBus dcBus, JsonGenerator jsonGenerator) {
+        jsonGenerator.writeStringProperty("id", dcBus.getId());
+        jsonGenerator.writeNumberProperty("v", dcBus.getV());
+        jsonGenerator.writeBooleanProperty(JSON_DISABLED, dcBus.isDisabled());
     }
 
-    private void writeDcBranchJson(LfDcBranch dcBranch, JsonGenerator jsonGenerator) throws IOException {
-        jsonGenerator.writeStringField("id", dcBranch.getId());
-        jsonGenerator.writeBooleanField(JSON_DISABLED, dcBranch.isDisabled());
+    private void writeDcBranchJson(LfDcBranch dcBranch, JsonGenerator jsonGenerator) {
+        jsonGenerator.writeStringProperty("id", dcBranch.getId());
+        jsonGenerator.writeBooleanProperty(JSON_DISABLED, dcBranch.isDisabled());
     }
 
-    private void writeConverterJson(LfVoltageSourceConverter converter, JsonGenerator jsonGenerator) throws IOException {
-        jsonGenerator.writeStringField("id", converter.getId());
-        jsonGenerator.writeNumberField("pAc", converter.getPac());
-        jsonGenerator.writeNumberField("qAc", converter.getQac());
-        jsonGenerator.writeBooleanField(JSON_DISABLED, converter.isDisabled());
+    private void writeConverterJson(LfVoltageSourceConverter converter, JsonGenerator jsonGenerator) {
+        jsonGenerator.writeStringProperty("id", converter.getId());
+        jsonGenerator.writeNumberProperty("pAc", converter.getPac());
+        jsonGenerator.writeNumberProperty("qAc", converter.getQac());
+        jsonGenerator.writeBooleanProperty(JSON_DISABLED, converter.isDisabled());
     }
 
-    private void writeHvdcJson(LfHvdc hvdc, JsonGenerator jsonGenerator) throws IOException {
-        jsonGenerator.writeStringField("id", hvdc.getId());
-        jsonGenerator.writeBooleanField(JSON_AC_EMULATION, hvdc.isAcEmulation());
+    private void writeHvdcJson(LfHvdc hvdc, JsonGenerator jsonGenerator) {
+        jsonGenerator.writeStringProperty("id", hvdc.getId());
+        jsonGenerator.writeBooleanProperty(JSON_AC_EMULATION, hvdc.isAcEmulation());
         if (hvdc.getAcEmulationControl() != null) {
-            jsonGenerator.writeStringField(JSON_AC_EMULATION_STATUS, hvdc.getAcEmulationControl().getAcEmulationStatus().name());
+            jsonGenerator.writeStringProperty(JSON_AC_EMULATION_STATUS, hvdc.getAcEmulationControl().getAcEmulationStatus().name());
         }
-        jsonGenerator.writeNumberField(JSON_CONVERTER_STATION_1_TARGET_P, hvdc.getConverterStation1().getTargetP());
-        jsonGenerator.writeNumberField(JSON_CONVERTER_STATION_2_TARGET_P, hvdc.getConverterStation2().getTargetP());
+        jsonGenerator.writeNumberProperty(JSON_CONVERTER_STATION_1_TARGET_P, hvdc.getConverterStation1().getTargetP());
+        jsonGenerator.writeNumberProperty(JSON_CONVERTER_STATION_2_TARGET_P, hvdc.getConverterStation2().getTargetP());
     }
 
-    private void writeAreaJson(LfArea area, JsonGenerator jsonGenerator) throws IOException {
-        jsonGenerator.writeStringField("id", area.getId());
-        jsonGenerator.writeNumberField(JSON_INTERCHANGE_TARGET, area.getInterchangeTarget());
+    private void writeAreaJson(LfArea area, JsonGenerator jsonGenerator) {
+        jsonGenerator.writeStringProperty("id", area.getId());
+        jsonGenerator.writeNumberProperty(JSON_INTERCHANGE_TARGET, area.getInterchangeTarget());
     }
 
     private void reportSize(ReportNode reportNode) {
@@ -937,11 +932,7 @@ public class LfNetwork extends AbstractPropertyBag implements PropertyBag, LfEle
     public void readJson(Reader reader) {
         Objects.requireNonNull(reader);
         JsonNode root;
-        try {
-            root = new ObjectMapper().readTree(reader);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        root = new JsonMapper().readTree(reader);
         root.path("buses").forEach(this::readBusJson);
         root.path("branches").forEach(this::readBranchJson);
         root.path("dcBuses").forEach(this::readDcBusJson);
