@@ -3931,6 +3931,86 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
         assertEquals(Set.of("DEFAULT", "B"), operationalLimitsGroupIdsOf(runWithCurrentLimitScalings(network, onL2), "L1"));
     }
 
+    /**
+     * Acceptance test: line NHV1_NHV2_1 is monitored with its operational limits group "A" in N
+     * and with its operational limits group "B" in N-1, "A" being the selected group of the line.
+     * <pre>
+     * Currents on NHV1_NHV2_1 (AC)       side ONE   side TWO
+     *   N                                  456.8 A    489.0 A
+     *   N-1 (loss of NHV1_NHV2_2)         1008.9 A   1047.8 A
+     * Group A limits (permanent)           300 A      600 A
+     * Group B limits (permanent)          1200 A      800 A
+     * </pre>
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"AC", "DC", "WOODBURY_DC"})
+    void testDifferentOperationalLimitsGroupsInNAndInN1(String mode) {
+        Network network = EurostagTutorialExample1Factory.create();
+        Line line = network.getLine("NHV1_NHV2_1");
+        OperationalLimitsGroup groupA = line.newOperationalLimitsGroup1("A");
+        groupA.newCurrentLimits().setPermanentLimit(300).add();
+        OperationalLimitsGroup groupA2 = line.newOperationalLimitsGroup2("A");
+        groupA2.newCurrentLimits().setPermanentLimit(600).add();
+        line.newOperationalLimitsGroup1("B").newCurrentLimits().setPermanentLimit(1200).add();
+        line.newOperationalLimitsGroup2("B").newCurrentLimits().setPermanentLimit(800).add();
+        line.setSelectedOperationalLimitsGroup1("A");
+        line.setSelectedOperationalLimitsGroup2("A");
+
+        List<Contingency> contingencies = List.of(new Contingency("NHV1_NHV2_2", new BranchContingency("NHV1_NHV2_2")));
+
+        SecurityAnalysisParameters parameters = new SecurityAnalysisParameters();
+        if (!"AC".equals(mode)) {
+            parameters.getLoadFlowParameters().setDc(true);
+            parameters.addExtension(OpenSecurityAnalysisParameters.class, new OpenSecurityAnalysisParameters().setDcFastMode("WOODBURY_DC".equals(mode)));
+        }
+
+        // without limit scaling, the selected group A is monitored in N and in N-1
+        SecurityAnalysisResult result = runSecurityAnalysis(network, contingencies, List.of(), List.of(), parameters);
+        assertEquals(Map.of(TwoSides.ONE, Set.of("A")), violationsByGroup(result.getPreContingencyResult().getLimitViolationsResult(), "NHV1_NHV2_1"));
+        assertEquals(Map.of(TwoSides.ONE, Set.of("A"), TwoSides.TWO, Set.of("A")),
+                violationsByGroup(result.getPostContingencyResults().getFirst().getLimitViolationsResult(), "NHV1_NHV2_1"));
+
+        // group A in N only, group B in N-1 only
+        NetworkElementIdListCriterion nhv1nhv2 = new NetworkElementIdListCriterion(Set.of("NHV1_NHV2_1"));
+        LimitScaling groupAInN = LimitScaling.builder(LimitType.CURRENT, 1.)
+                .withContingencyContext(ContingencyContext.none())
+                .withNetworkElementCriteria(nhv1nhv2)
+                .withOperationalLimitsGroupIdSelection("A")
+                .build();
+        LimitScaling groupBInN1 = LimitScaling.builder(LimitType.CURRENT, 1.)
+                .withContingencyContext(ContingencyContext.onlyContingencies())
+                .withNetworkElementCriteria(nhv1nhv2)
+                .withOperationalLimitsGroupIdSelection("B")
+                .build();
+        result = runSecurityAnalysis(network, contingencies, List.of(), List.of(groupAInN, groupBInN1), parameters);
+        assertEquals(Map.of(TwoSides.ONE, Set.of("A")), violationsByGroup(result.getPreContingencyResult().getLimitViolationsResult(), "NHV1_NHV2_1"));
+        assertEquals(Map.of(TwoSides.TWO, Set.of("B")),
+                violationsByGroup(result.getPostContingencyResults().getFirst().getLimitViolationsResult(), "NHV1_NHV2_1"));
+
+        // reverse: group B in N, group A in N-1
+        LimitScaling groupBInN = LimitScaling.builder(LimitType.CURRENT, 1.)
+                .withContingencyContext(ContingencyContext.none())
+                .withNetworkElementCriteria(nhv1nhv2)
+                .withOperationalLimitsGroupIdSelection("B")
+                .build();
+        LimitScaling groupAInN1 = LimitScaling.builder(LimitType.CURRENT, 1.)
+                .withContingencyContext(ContingencyContext.specificContingency("NHV1_NHV2_2"))
+                .withNetworkElementCriteria(nhv1nhv2)
+                .withOperationalLimitsGroupIdSelection("A")
+                .build();
+        result = runSecurityAnalysis(network, contingencies, List.of(), List.of(groupBInN, groupAInN1), parameters);
+        assertEquals(Map.of(), violationsByGroup(result.getPreContingencyResult().getLimitViolationsResult(), "NHV1_NHV2_1"));
+        assertEquals(Map.of(TwoSides.ONE, Set.of("A"), TwoSides.TWO, Set.of("A")),
+                violationsByGroup(result.getPostContingencyResults().getFirst().getLimitViolationsResult(), "NHV1_NHV2_1"));
+    }
+
+    private static Map<TwoSides, Set<String>> violationsByGroup(LimitViolationsResult limitViolationsResult, String subjectId) {
+        return limitViolationsResult.getLimitViolations().stream()
+                .filter(violation -> violation.getSubjectId().equals(subjectId))
+                .collect(Collectors.groupingBy(LimitViolation::getSideAsTwoSides,
+                        Collectors.mapping(LimitViolation::getOperationalLimitsGroupId, Collectors.toSet())));
+    }
+
     @Test
     void testLimitScalingContingencyContexts() {
         Network network = createNodeBreakerNetwork();

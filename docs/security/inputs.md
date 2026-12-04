@@ -86,4 +86,24 @@ LimitScaling limitScaling = new LimitScaling(
 );
 ```
 
+### Monitoring different operational limits groups in N and in N-1
+
+Combining the contingency context, the network element criteria and the operational limits groups selection of limit scalings, a network element can be monitored with a given operational limits group in the pre-contingency state, and with another one in the post-contingency states. For instance, to monitor the line `NHV1_NHV2_1` with its group `A` in N and with its group `B` in N-1:
+```java
+NetworkElementIdListCriterion line = new NetworkElementIdListCriterion(Set.of("NHV1_NHV2_1"));
+
+LimitScaling groupAInN = LimitScaling.builder(LimitType.CURRENT, 1.)
+    .withContingencyContext(ContingencyContext.none())
+    .withNetworkElementCriteria(line)
+    .withOperationalLimitsGroupIdSelection("A")
+    .build();
+
+LimitScaling groupBInN1 = LimitScaling.builder(LimitType.CURRENT, 1.)
+    .withContingencyContext(ContingencyContext.onlyContingencies())
+    .withNetworkElementCriteria(line)
+    .withOperationalLimitsGroupIdSelection("B")
+    .build();
+```
+A scaling factor of 1 keeps the limits unchanged. Violations are then reported with the operational limits group they were detected on. The network elements which are not targeted by these limit scalings are still monitored with their selected operational limits groups in all the states.
+
 See more details on [Powsybl Core security limit scalings](inv:powsyblcore:*:*#security-limit-scalings) documentation.
