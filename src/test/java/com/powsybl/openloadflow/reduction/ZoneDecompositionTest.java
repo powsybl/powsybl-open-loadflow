@@ -31,29 +31,23 @@ class ZoneDecompositionTest {
 
     @Test
     void testZoneDecompositionWith4BusNetwork() {
-        Network network = create4BusNetwork();
-        Set<String> internalVlIds = Set.of("VL1");
-
-        ZoneDecomposition zones = ZoneDecomposition.decompose(network, internalVlIds, new LoadFlowParameters(), new SparseMatrixFactory());
-
-        Set<String> boundaryBuses = getBusIds(zones.getBoundaryBuses());
-        Set<String> expectedBoundaryBuses = Set.of("VL2_0", "VL3_0");
-        assertEquals(expectedBoundaryBuses, boundaryBuses);
-
-        Set<String> externalVlIds = getVoltageLevelsIds(List.of(zones.getBoundaryBuses(), zones.getExternalBuses()));
-        assertTrue(internalVlIds.stream().noneMatch(externalVlIds::contains));
-
+        testZoneDecomposition(create4BusNetwork(), Set.of("VL1"), Set.of("VL2_0", "VL3_0"));
     }
 
     @Test
     void testZoneDecompositionWithIEEE118() {
-        Network network = IeeeCdfNetworkFactory.create118();
-        Set<String> internalVlIds = getIEEE118InternalVlIds();
+        testZoneDecomposition(IeeeCdfNetworkFactory.create118(), getIEEE118InternalVlIds(), getIEEE118BoundaryBuses());
+    }
 
+    @Test
+    void testZoneDecompositionWithIEEE300() {
+        testZoneDecomposition(IeeeCdfNetworkFactory.create300(), getIEEE300InternalVlIds(), getIEEE300BoundaryBuses());
+    }
+
+    private void testZoneDecomposition(Network network, Set<String> internalVlIds, Set<String> expectedBoundaryBuses) {
         ZoneDecomposition zones = ZoneDecomposition.decompose(network, internalVlIds, new LoadFlowParameters(), new SparseMatrixFactory());
 
         Set<String> boundaryBuses = getBusIds(zones.getBoundaryBuses());
-        Set<String> expectedBoundaryBuses = getIEEE118BoundaryBuses();
         assertEquals(expectedBoundaryBuses, boundaryBuses);
 
         Set<String> externalVlIds = getVoltageLevelsIds(List.of(zones.getBoundaryBuses(), zones.getExternalBuses()));

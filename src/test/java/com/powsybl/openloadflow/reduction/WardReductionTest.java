@@ -39,12 +39,19 @@ class WardReductionTest {
         testWardReduction(IeeeCdfNetworkFactory.create118(), "B69-G", getIEEE118InternalVlIds(), getIEEE118BoundaryBuses());
     }
 
+    @Test
+    void testWardReductionWithIEEE300() {
+        testWardReduction(IeeeCdfNetworkFactory.create300(), "B8-G", getIEEE300InternalVlIds(), getIEEE300BoundaryBuses());
+    }
+
     private void testWardReduction(Network network, String refGenId, Set<String> internalVlIds, Set<String> boundaryBuses) {
         // Run a load flow before reduction and read the bus state values on internal and boundary buses
         LoadFlow.Runner loadFlowRunner = LoadFlow.find();
-        LoadFlowParameters loadFlowParameters = new LoadFlowParameters();
+        LoadFlowParameters loadFlowParameters = new LoadFlowParameters()
+            .setUseReactiveLimits(false);
         OpenLoadFlowParameters parametersExt = OpenLoadFlowParameters.create(loadFlowParameters);
-        parametersExt.setReferenceBusSelectionMode(ReferenceBusSelectionMode.GENERATOR_REFERENCE_PRIORITY);
+        parametersExt.setReferenceBusSelectionMode(ReferenceBusSelectionMode.GENERATOR_REFERENCE_PRIORITY)
+            .setSlackBusPMaxMismatch(1e-3);
         ReferencePriority.set(network.getGenerator(refGenId), 1);
         loadFlowRunner.run(network, loadFlowParameters);
         List<BusSV> busesSVBeforeReduction = getBusesStateValues(network, internalVlIds, boundaryBuses, true);
