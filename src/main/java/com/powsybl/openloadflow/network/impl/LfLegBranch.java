@@ -17,9 +17,6 @@ import com.powsybl.security.results.BranchResult;
 import com.powsybl.security.results.ThreeWindingsTransformerResult;
 
 import java.util.*;
-import java.util.function.Function;
-import java.util.function.Supplier;
-import java.util.stream.Collectors;
 
 /**
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
@@ -167,33 +164,40 @@ public final class LfLegBranch extends AbstractImpedantLfBranch {
         throw new PowsyblException("Unsupported type of branch for branch result: " + getId());
     }
 
-    private <T extends LoadingLimits> Supplier<Map<String, T>> toMapIndexedByOperationalLimitsGroupId(Function<OperationalLimitsGroup, Optional<T>> limitsGetter) {
-        return () -> getLeg()
-                .getAllSelectedOperationalLimitsGroups()
-                .stream()
-                .filter(o -> limitsGetter.apply(o).isPresent())
-                .collect(Collectors.toMap(OperationalLimitsGroup::getId, o -> limitsGetter.apply(o).orElseThrow()));
+    @Override
+    protected Collection<OperationalLimitsGroup> getSelectedOperationalLimitsGroups(TwoSides side) {
+        return getLeg().getAllSelectedOperationalLimitsGroups();
+    }
+
+    @Override
+    protected Optional<OperationalLimitsGroup> getOperationalLimitsGroup(TwoSides side, String operationalLimitsGroupId) {
+        return getLeg().getOperationalLimitsGroup(operationalLimitsGroupId);
+    }
+
+    @Override
+    protected Identifiable<?> getLimitScalingIdentifiable(TwoSides side) {
+        return getTwt();
+    }
+
+    @Override
+    protected ThreeSides getLimitScalingSide(TwoSides side) {
+        // The limits of a leg are on its own terminal, side 1 of this branch; side 2 is the star bus.
+        return getLeg().getSide();
     }
 
     @Override
     public List<LfLimitsGroup> getLimits1(final LimitType type, LimitScalingManager limitScalingManager) {
         switch (type) {
             case ACTIVE_POWER:
-                return getLimits1(type, toMapIndexedByOperationalLimitsGroupId(OperationalLimitsGroup::getActivePowerLimits), limitScalingManager);
+                return getLimits1(type, toMapIndexedByOperationalLimitsGroupId(OperationalLimitsGroup::getActivePowerLimits, TwoSides.ONE, limitScalingManager), limitScalingManager);
             case APPARENT_POWER:
-                return getLimits1(type, toMapIndexedByOperationalLimitsGroupId(OperationalLimitsGroup::getApparentPowerLimits), limitScalingManager);
+                return getLimits1(type, toMapIndexedByOperationalLimitsGroupId(OperationalLimitsGroup::getApparentPowerLimits, TwoSides.ONE, limitScalingManager), limitScalingManager);
             case CURRENT:
-                return getLimits1(type, toMapIndexedByOperationalLimitsGroupId(OperationalLimitsGroup::getCurrentLimits), limitScalingManager);
+                return getLimits1(type, toMapIndexedByOperationalLimitsGroupId(OperationalLimitsGroup::getCurrentLimits, TwoSides.ONE, limitScalingManager), limitScalingManager);
             case VOLTAGE:
             default:
                 throw new UnsupportedOperationException(String.format("Getting %s limits is not supported.", type.name()));
         }
-    }
-
-    @Override
-    public double[] getLimitScalings(TwoSides side, LimitScalingManager limitScalingManager, LoadingLimits limits, String operationalLimitsGroupId) {
-        // The limits of a leg are on its own terminal, side 1 of this branch; side 2 is the star bus.
-        return createLimitScalings(limitScalingManager, limits, operationalLimitsGroupId, getTwt(), getLeg().getSide());
     }
 
     @Override

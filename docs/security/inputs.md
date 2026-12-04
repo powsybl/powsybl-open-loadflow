@@ -50,7 +50,10 @@ Only following limit scaling definition is supported:
 - Not Monitoring only (`monitoringOnly=false`), it affects the reported violations and the conditions for applying remedial actions
 - Maximum two duration criteria can be provided, and they should be of the same type
 - All network element criteria types are supported (`IdentifiableCriterion`, `NetworkElementIdListCriterion`, `LineCriterion`, `TwoWindingsTransformerCriterion`, ...). Without any criterion, the limit scaling applies to all the network elements.
-- The limit scaling is applied on all the selected operational limits groups, unless a list of operational limits groups ids is provided (`operationalLimitsGroupIdsSelection`): in that case, it is only applied on the limits of these groups.
+- The operational limits groups selection (`operationalLimitsGroupIdsSelection`) of a limit scaling restricts both the scaled and the monitored groups:
+  - without selection, the scaling applies to all the selected operational limits groups of the network element, which are the ones monitored;
+  - with a selection, for the network elements and states where the scaling applies, only the listed groups are monitored (even if they are not the selected ones of the network element), and the scaling is only applied to them. If several applicable scalings list groups, the union of the listed groups is monitored. A scaling without selection then also applies to these groups.
+  - a scaling with a scaling factor of 1 can thus be used to only choose the monitored groups.
 
 So if you want to use limit scalings you can follow this kind of example:
 ```

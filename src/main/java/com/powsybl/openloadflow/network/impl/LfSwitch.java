@@ -8,10 +8,13 @@
 package com.powsybl.openloadflow.network.impl;
 
 import com.powsybl.commons.PowsyblException;
+import com.powsybl.iidm.network.Identifiable;
 import com.powsybl.iidm.network.LimitType;
 import com.powsybl.iidm.network.LoadingLimits;
+import com.powsybl.iidm.network.OperationalLimitsGroup;
 import com.powsybl.iidm.network.PhaseTapChanger;
 import com.powsybl.iidm.network.Switch;
+import com.powsybl.iidm.network.ThreeSides;
 import com.powsybl.iidm.network.TwoSides;
 import com.powsybl.openloadflow.network.*;
 import com.powsybl.openloadflow.network.util.NetworkStateBranchFlows;
@@ -20,6 +23,7 @@ import com.powsybl.security.results.BranchResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -387,6 +391,26 @@ public class LfSwitch extends AbstractLfBranch {
     @Override
     public List<LfLimitsGroup> getLimits1(final LimitType type, LimitScalingManager limitScalingManager) {
         return Collections.emptyList();
+    }
+
+    @Override
+    protected Collection<OperationalLimitsGroup> getSelectedOperationalLimitsGroups(TwoSides side) {
+        return Collections.emptyList();
+    }
+
+    @Override
+    protected Optional<OperationalLimitsGroup> getOperationalLimitsGroup(TwoSides side, String operationalLimitsGroupId) {
+        return Optional.empty();
+    }
+
+    @Override
+    protected Identifiable<?> getLimitScalingIdentifiable(TwoSides side) {
+        return getSwitch();
+    }
+
+    @Override
+    protected ThreeSides getLimitScalingSide(TwoSides side) {
+        return ThreeSides.ONE;
     }
 
     @Override

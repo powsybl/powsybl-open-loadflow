@@ -18,9 +18,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
-import java.util.function.Function;
-import java.util.function.Supplier;
-import java.util.stream.Collectors;
 
 /**
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
@@ -252,23 +249,36 @@ public class LfBranchImpl extends AbstractImpedantLfBranch {
         return List.of(branchResult);
     }
 
-    private <T extends LoadingLimits> Supplier<Map<String, T>> toMapIndexedByOperationalLimitsGroupId(Function<OperationalLimitsGroup, Optional<T>> limitsGetter, TwoSides side) {
-        return () -> getBranch()
-                .getAllSelectedOperationalLimitsGroups(side)
-                .stream()
-                .filter(o -> limitsGetter.apply(o).isPresent())
-                .collect(Collectors.toMap(OperationalLimitsGroup::getId, o -> limitsGetter.apply(o).orElseThrow()));
+    @Override
+    protected Collection<OperationalLimitsGroup> getSelectedOperationalLimitsGroups(TwoSides side) {
+        return getBranch().getAllSelectedOperationalLimitsGroups(side);
+    }
+
+    @Override
+    protected Optional<OperationalLimitsGroup> getOperationalLimitsGroup(TwoSides side, String operationalLimitsGroupId) {
+        return side == TwoSides.ONE ? getBranch().getOperationalLimitsGroup1(operationalLimitsGroupId)
+                                    : getBranch().getOperationalLimitsGroup2(operationalLimitsGroupId);
+    }
+
+    @Override
+    protected Identifiable<?> getLimitScalingIdentifiable(TwoSides side) {
+        return getBranch();
+    }
+
+    @Override
+    protected ThreeSides getLimitScalingSide(TwoSides side) {
+        return side.toThreeSides();
     }
 
     @Override
     public List<LfLimitsGroup> getLimits1(final LimitType type, LimitScalingManager limitScalingManager) {
         switch (type) {
             case ACTIVE_POWER:
-                return getLimits1(type, toMapIndexedByOperationalLimitsGroupId(OperationalLimitsGroup::getActivePowerLimits, TwoSides.ONE), limitScalingManager);
+                return getLimits1(type, toMapIndexedByOperationalLimitsGroupId(OperationalLimitsGroup::getActivePowerLimits, TwoSides.ONE, limitScalingManager), limitScalingManager);
             case APPARENT_POWER:
-                return getLimits1(type, toMapIndexedByOperationalLimitsGroupId(OperationalLimitsGroup::getApparentPowerLimits, TwoSides.ONE), limitScalingManager);
+                return getLimits1(type, toMapIndexedByOperationalLimitsGroupId(OperationalLimitsGroup::getApparentPowerLimits, TwoSides.ONE, limitScalingManager), limitScalingManager);
             case CURRENT:
-                return getLimits1(type, toMapIndexedByOperationalLimitsGroupId(OperationalLimitsGroup::getCurrentLimits, TwoSides.ONE), limitScalingManager);
+                return getLimits1(type, toMapIndexedByOperationalLimitsGroupId(OperationalLimitsGroup::getCurrentLimits, TwoSides.ONE, limitScalingManager), limitScalingManager);
             case VOLTAGE:
             default:
                 throw new UnsupportedOperationException(String.format("Getting %s limits is not supported.", type.name()));
@@ -279,20 +289,15 @@ public class LfBranchImpl extends AbstractImpedantLfBranch {
     public List<LfLimitsGroup> getLimits2(final LimitType type, LimitScalingManager limitScalingManager) {
         switch (type) {
             case ACTIVE_POWER:
-                return getLimits2(type, toMapIndexedByOperationalLimitsGroupId(OperationalLimitsGroup::getActivePowerLimits, TwoSides.TWO), limitScalingManager);
+                return getLimits2(type, toMapIndexedByOperationalLimitsGroupId(OperationalLimitsGroup::getActivePowerLimits, TwoSides.TWO, limitScalingManager), limitScalingManager);
             case APPARENT_POWER:
-                return getLimits2(type, toMapIndexedByOperationalLimitsGroupId(OperationalLimitsGroup::getApparentPowerLimits, TwoSides.TWO), limitScalingManager);
+                return getLimits2(type, toMapIndexedByOperationalLimitsGroupId(OperationalLimitsGroup::getApparentPowerLimits, TwoSides.TWO, limitScalingManager), limitScalingManager);
             case CURRENT:
-                return getLimits2(type, toMapIndexedByOperationalLimitsGroupId(OperationalLimitsGroup::getCurrentLimits, TwoSides.TWO), limitScalingManager);
+                return getLimits2(type, toMapIndexedByOperationalLimitsGroupId(OperationalLimitsGroup::getCurrentLimits, TwoSides.TWO, limitScalingManager), limitScalingManager);
             case VOLTAGE:
             default:
                 throw new UnsupportedOperationException(String.format("Getting %s limits is not supported.", type.name()));
         }
-    }
-
-    @Override
-    public double[] getLimitScalings(TwoSides side, LimitScalingManager limitScalingManager, LoadingLimits limits, String operationalLimitsGroupId) {
-        return createLimitScalings(limitScalingManager, limits, operationalLimitsGroupId, branchRef.get(), side.toThreeSides());
     }
 
     @Override

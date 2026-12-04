@@ -3872,13 +3872,21 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
         List<LimitViolation> violations = runSecurityAnalysis(network, List.of()).getPreContingencyResult().getLimitViolationsResult().getLimitViolations();
         assertEquals(Set.of("DEFAULT", "ADDITIONAL_OPERATIONAL_LIMITS_GROUP"), operationalLimitsGroupIdsOf(violations, "L1"));
 
-        // the scaling only applies to the additional group which is no more violated
+        // the scaling is applied on the additional group, which is the only monitored group
         LimitScaling limitScaling = LimitScaling.builder(LimitType.CURRENT, 1000.)
                 .withOperationalLimitsGroupIdSelection("ADDITIONAL_OPERATIONAL_LIMITS_GROUP")
                 .build();
         violations = runSecurityAnalysis(network, List.of(), List.of(), List.of(limitScaling), new SecurityAnalysisParameters())
                 .getPreContingencyResult().getLimitViolationsResult().getLimitViolations();
-        assertEquals(Set.of("DEFAULT"), operationalLimitsGroupIdsOf(violations, "L1"));
+        assertEquals(Set.of(), operationalLimitsGroupIdsOf(violations, "L1"));
+
+        LimitScaling limitScaling2 = LimitScaling.builder(LimitType.CURRENT, 0.5)
+                .withOperationalLimitsGroupIdSelection("ADDITIONAL_OPERATIONAL_LIMITS_GROUP")
+                .build();
+        violations = runSecurityAnalysis(network, List.of(), List.of(), List.of(limitScaling2), new SecurityAnalysisParameters())
+                .getPreContingencyResult().getLimitViolationsResult().getLimitViolations();
+        assertEquals(Set.of("ADDITIONAL_OPERATIONAL_LIMITS_GROUP"), operationalLimitsGroupIdsOf(violations, "L1"));
+        assertEquals(0.5, violations.stream().filter(v -> v.getSubjectId().equals("L1")).findFirst().orElseThrow().getLimitScaling(), 1e-9);
     }
 
     @Test
@@ -3894,6 +3902,33 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
         List<LimitViolation> violations = runWithCurrentLimitScalings(network, onL1);
         assertFalse(sidesOf(violations, "L1").isEmpty());
         assertEquals(Set.of(), sidesOf(violations, "L2"));
+    }
+
+    @Test
+    void testLimitScalingOperationalLimitsGroupSelectionDecidesMonitoredGroups() {
+        Network network = createNodeBreakerNetwork();
+        Line l1 = network.getLine("L1");
+        l1.getCurrentLimits1().ifPresent(limits -> limits.setPermanentLimit(200));
+        l1.getOrCreateSelectedOperationalLimitsGroup1("B").newCurrentLimits().setPermanentLimit(300).add();
+        l1.addSelectedOperationalLimitsGroups(TwoSides.ONE, "DEFAULT");
+        l1.newOperationalLimitsGroup1("NOT_SELECTED").newCurrentLimits().setPermanentLimit(250).add();
+
+        // without scaling, the selected groups are monitored
+        assertEquals(Set.of("DEFAULT", "B"), operationalLimitsGroupIdsOf(runWithCurrentLimitScalings(network), "L1"));
+
+        // a group that is not selected is monitored when listed by a scaling, and the other groups are not
+        LimitScaling onNotSelected = LimitScaling.builder(LimitType.CURRENT, 1.)
+                .withNetworkElementCriteria(new NetworkElementIdListCriterion(Set.of("L1")))
+                .withOperationalLimitsGroupIdSelection("NOT_SELECTED")
+                .build();
+        assertEquals(Set.of("NOT_SELECTED"), operationalLimitsGroupIdsOf(runWithCurrentLimitScalings(network, onNotSelected), "L1"));
+
+        // a scaling that does not apply to the line does not change the monitored groups
+        LimitScaling onL2 = LimitScaling.builder(LimitType.CURRENT, 1.)
+                .withNetworkElementCriteria(new NetworkElementIdListCriterion(Set.of("L2")))
+                .withOperationalLimitsGroupIdSelection("NOT_SELECTED")
+                .build();
+        assertEquals(Set.of("DEFAULT", "B"), operationalLimitsGroupIdsOf(runWithCurrentLimitScalings(network, onL2), "L1"));
     }
 
     @Test

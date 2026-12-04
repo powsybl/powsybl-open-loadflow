@@ -13,8 +13,12 @@ import com.powsybl.iidm.criteria.duration.AllTemporaryDurationCriterion;
 import com.powsybl.iidm.criteria.duration.EqualityTemporaryDurationCriterion;
 import com.powsybl.iidm.criteria.duration.IntervalTemporaryDurationCriterion;
 import com.powsybl.iidm.criteria.duration.PermanentDurationCriterion;
+import com.powsybl.iidm.criteria.translation.DefaultNetworkElementAdapter;
 import com.powsybl.iidm.network.Country;
 import com.powsybl.iidm.network.LimitType;
+import com.powsybl.iidm.network.Network;
+import com.powsybl.iidm.network.ThreeSides;
+import com.powsybl.iidm.network.test.EurostagTutorialExample1Factory;
 import com.powsybl.security.limitscaling.LimitScaling;
 import org.apache.commons.lang3.Range;
 import org.junit.jupiter.api.Test;
@@ -155,6 +159,24 @@ class LimitScalingManagerTest {
         assertEquals(List.of(0.1, 0.4), scalingValues(LimitScalingManager.create(limitScalings)));
         assertEquals(List.of(0.2, 0.3, 0.4), scalingValues(LimitScalingManager.create(limitScalings, "contingency1")));
         assertEquals(List.of(0.2, 0.4), scalingValues(LimitScalingManager.create(limitScalings, "contingency2")));
+    }
+
+    @Test
+    void monitoredOperationalLimitsGroupIdsTest() {
+        LimitScaling onGroupA = LimitScaling.builder(LimitType.CURRENT, 1.)
+                .withNetworkElementCriteria(new NetworkElementIdListCriterion(Set.of("NHV1_NHV2_1")))
+                .withOperationalLimitsGroupIdSelection("A")
+                .build();
+        LimitScaling onGroupsBAndC = LimitScaling.builder(LimitType.CURRENT, 1.)
+                .withNetworkElementCriteria(new NetworkElementIdListCriterion(Set.of("NHV1_NHV2_1", "NHV1_NHV2_2")))
+                .withOperationalLimitsGroupIdSelection("B", "C")
+                .build();
+        LimitScaling onAllGroups = LimitScaling.builder(LimitType.CURRENT, 0.9).build();
+        LimitScalingManager manager = LimitScalingManager.create(List.of(onGroupA, onGroupsBAndC, onAllGroups));
+        Network network = EurostagTutorialExample1Factory.createWithFixedCurrentLimits();
+        assertEquals(Set.of("A", "B", "C"), manager.getMonitoredOperationalLimitsGroupIds(new DefaultNetworkElementAdapter(network.getLine("NHV1_NHV2_1")), ThreeSides.ONE));
+        LimitScalingManager managerWithoutGroups = LimitScalingManager.create(List.of(onAllGroups));
+        assertEquals(Set.of(), managerWithoutGroups.getMonitoredOperationalLimitsGroupIds(new DefaultNetworkElementAdapter(network.getLine("NHV1_NHV2_1")), ThreeSides.ONE));
     }
 
     @Test

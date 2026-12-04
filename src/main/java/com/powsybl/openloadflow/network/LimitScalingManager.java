@@ -24,8 +24,10 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  *
@@ -69,6 +71,20 @@ public class LimitScalingManager {
 
     public void addTerminalLimitScaling(TerminalLimitScaling terminalLimitScaling) {
         this.terminalLimitScalings.add(terminalLimitScaling);
+    }
+
+    /**
+     * Ids of the operational limits groups listed by the scalings applicable to a network element side.
+     * Empty if none of the applicable scalings lists any group.
+     */
+    public Set<String> getMonitoredOperationalLimitsGroupIds(NetworkElement networkElement, ThreeSides side) {
+        Set<String> groupIds = new LinkedHashSet<>();
+        for (TerminalLimitScaling terminalLimitScaling : terminalLimitScalings) {
+            if (!terminalLimitScaling.operationalLimitsGroupIds().isEmpty() && terminalLimitScaling.appliesTo(networkElement, side)) {
+                groupIds.addAll(terminalLimitScaling.operationalLimitsGroupIds());
+            }
+        }
+        return groupIds;
     }
 
     @Override

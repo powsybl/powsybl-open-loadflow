@@ -17,7 +17,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
@@ -120,6 +122,45 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
     @Override
     public LfBus getBus2() {
         return bus2;
+    }
+
+    protected abstract Collection<OperationalLimitsGroup> getSelectedOperationalLimitsGroups(TwoSides side);
+
+    protected abstract Optional<OperationalLimitsGroup> getOperationalLimitsGroup(TwoSides side, String operationalLimitsGroupId);
+
+    protected abstract Identifiable<?> getLimitScalingIdentifiable(TwoSides side);
+
+    protected abstract ThreeSides getLimitScalingSide(TwoSides side);
+
+    @Override
+    public double[] getLimitScalings(TwoSides side, LimitScalingManager limitScalingManager, LoadingLimits limits, String operationalLimitsGroupId) {
+        return createLimitScalings(limitScalingManager, limits, operationalLimitsGroupId, getLimitScalingIdentifiable(side), getLimitScalingSide(side));
+    }
+
+    /**
+     * The operational limits groups to monitor on a side: the groups listed by the applicable limit scalings if any,
+     * otherwise the selected groups of the network element.
+     */
+    private Collection<OperationalLimitsGroup> getMonitoredOperationalLimitsGroups(TwoSides side, LimitScalingManager limitScalingManager) {
+        if (limitScalingManager != null && !limitScalingManager.isEmpty()) {
+            Set<String> groupIds = limitScalingManager.getMonitoredOperationalLimitsGroupIds(
+                    new DefaultNetworkElementAdapter(getLimitScalingIdentifiable(side)), getLimitScalingSide(side));
+            if (!groupIds.isEmpty()) {
+                return groupIds.stream()
+                        .map(groupId -> getOperationalLimitsGroup(side, groupId))
+                        .flatMap(Optional::stream)
+                        .toList();
+            }
+        }
+        return getSelectedOperationalLimitsGroups(side);
+    }
+
+    protected <T extends LoadingLimits> Supplier<Map<String, T>> toMapIndexedByOperationalLimitsGroupId(Function<OperationalLimitsGroup, Optional<T>> limitsGetter,
+                                                                                                        TwoSides side, LimitScalingManager limitScalingManager) {
+        return () -> getMonitoredOperationalLimitsGroups(side, limitScalingManager)
+                .stream()
+                .filter(o -> limitsGetter.apply(o).isPresent())
+                .collect(Collectors.toMap(OperationalLimitsGroup::getId, o -> limitsGetter.apply(o).orElseThrow()));
     }
 
     private <T extends LoadingLimits> List<LfLimitsGroup> createLimits(Supplier<Map<String, T>> loadingLimitsSupplier, LimitScalingManager limitScalingManager, TwoSides side) {
