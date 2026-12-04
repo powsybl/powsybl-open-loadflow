@@ -213,7 +213,8 @@ public class WoodburyDcSecurityAnalysis extends DcSecurityAnalysis {
         postContingencyNetworkResult.update(isBranchDisabledDueToContingency, branchFlows);
 
         // detect violations
-        var postContingencyLimitViolationManager = new LimitViolationManager(preContingencyLimitViolationManager, woodburyContext.limitScalings, woodburyContext.violationsParameters);
+        var postContingencyLimitViolationManager = new LimitViolationManager(preContingencyLimitViolationManager, woodburyContext.limitScalings, contingency.getId(),
+                woodburyContext.violationsParameters);
         postContingencyLimitViolationManager.detectViolations(lfNetwork, isBranchDisabledDueToContingency, branchFlows);
 
         // connectivity result due to the contingency
@@ -267,7 +268,7 @@ public class WoodburyDcSecurityAnalysis extends DcSecurityAnalysis {
 
         // detect violations
         var postActionsViolationManager = new LimitViolationManager(preContingencyLimitViolationManager,
-                woodburyContext.limitScalings, woodburyContext.violationsParameters);
+                woodburyContext.limitScalings, contingency.getId(), woodburyContext.violationsParameters);
         postActionsViolationManager.detectViolations(lfNetwork, isBranchDisabledDueToContingency, branchFlows);
 
         return new OperatorStrategyResult(operatorStrategy,

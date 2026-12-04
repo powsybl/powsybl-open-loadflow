@@ -24,6 +24,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -144,20 +145,35 @@ class LimitScalingManagerTest {
     }
 
     @Test
-    void unsupportedContingencyContextsTest() {
-        LimitScaling none = LimitScaling.builder(LimitType.CURRENT, 0.9)
-                .withContingencyContext(ContingencyContext.none())
-                .build();
-        LimitScaling onlyContingencies = LimitScaling.builder(LimitType.CURRENT, 0.9)
-                .withContingencyContext(ContingencyContext.onlyContingencies())
-                .build();
-        LimitScaling specific = LimitScaling.builder(LimitType.CURRENT, 0.9)
-                .withContingencyContext(ContingencyContext.specificContingency("contingency1"))
-                .build();
-        LimitScalingManager limitScalingManager = LimitScalingManager.create(List.of(none, onlyContingencies, specific));
-        assertTrue(limitScalingManager.isEmpty());
-        List<LimitScalingManager.TerminalLimitScaling> terminalLimitScalings = limitScalingManager.getTerminalLimitScalings();
-        assertEquals(0, terminalLimitScalings.size());
+    void contingencyContextsTest() {
+        LimitScaling none = scalingWithContext(ContingencyContext.none(), 0.1);
+        LimitScaling onlyContingencies = scalingWithContext(ContingencyContext.onlyContingencies(), 0.2);
+        LimitScaling specific = scalingWithContext(ContingencyContext.specificContingency("contingency1"), 0.3);
+        LimitScaling all = scalingWithContext(ContingencyContext.all(), 0.4);
+        List<LimitScaling> limitScalings = List.of(none, onlyContingencies, specific, all);
+
+        assertEquals(List.of(0.1, 0.4), scalingValues(LimitScalingManager.create(limitScalings)));
+        assertEquals(List.of(0.2, 0.3, 0.4), scalingValues(LimitScalingManager.create(limitScalings, "contingency1")));
+        assertEquals(List.of(0.2, 0.4), scalingValues(LimitScalingManager.create(limitScalings, "contingency2")));
+    }
+
+    @Test
+    void equalManagersTest() {
+        LimitScaling onlyContingencies = scalingWithContext(ContingencyContext.onlyContingencies(), 0.2);
+        LimitScaling specific = scalingWithContext(ContingencyContext.specificContingency("contingency1"), 0.3);
+        List<LimitScaling> limitScalings = List.of(onlyContingencies, specific);
+        assertEquals(LimitScalingManager.create(limitScalings, "contingency2"), LimitScalingManager.create(limitScalings, "contingency3"));
+        assertEquals(LimitScalingManager.create(limitScalings, "contingency2").hashCode(), LimitScalingManager.create(limitScalings, "contingency3").hashCode());
+        assertNotEquals(LimitScalingManager.create(limitScalings, "contingency1"), LimitScalingManager.create(limitScalings, "contingency2"));
+        assertNotEquals(LimitScalingManager.create(limitScalings), LimitScalingManager.create(limitScalings, "contingency2"));
+    }
+
+    private static LimitScaling scalingWithContext(ContingencyContext context, double value) {
+        return LimitScaling.builder(LimitType.CURRENT, value).withContingencyContext(context).build();
+    }
+
+    private static List<Double> scalingValues(LimitScalingManager manager) {
+        return manager.getTerminalLimitScalings().stream().map(LimitScalingManager.TerminalLimitScaling::scaling).toList();
     }
 
     @Test

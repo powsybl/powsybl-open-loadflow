@@ -7,7 +7,7 @@
  */
 package com.powsybl.openloadflow.network;
 
-import com.powsybl.contingency.ContingencyContextType;
+import com.powsybl.contingency.ContingencyContext;
 import com.powsybl.iidm.criteria.NetworkElementCriterion;
 import com.powsybl.iidm.criteria.NetworkElementVisitor;
 import com.powsybl.iidm.criteria.duration.AllTemporaryDurationCriterion;
@@ -71,12 +71,33 @@ public class LimitScalingManager {
         this.terminalLimitScalings.add(terminalLimitScaling);
     }
 
+    @Override
+    public boolean equals(Object o) {
+        return this == o || o instanceof LimitScalingManager other && terminalLimitScalings.equals(other.terminalLimitScalings);
+    }
+
+    @Override
+    public int hashCode() {
+        return terminalLimitScalings.hashCode();
+    }
+
+    /**
+     * Create a manager with the scalings that are applicable in the pre-contingency state.
+     */
     public static LimitScalingManager create(List<LimitScaling> limitScalings) {
+        return create(limitScalings, null);
+    }
+
+    /**
+     * Create a manager with the scalings that are applicable in the given state.
+     * @param contingencyId id of the contingency, or null for the pre-contingency state
+     */
+    public static LimitScalingManager create(List<LimitScaling> limitScalings, String contingencyId) {
         LimitScalingManager limitScalingManager = new LimitScalingManager();
         Range<Integer> acceptableDurationRange;
         boolean permanent;
         for (LimitScaling limitScaling : limitScalings) {
-            if (isSupported(limitScaling)) {
+            if (isSupported(limitScaling) && isApplicable(limitScaling.getContingencyContext(), contingencyId)) {
                 // Compute the duration data
                 permanent = false;
                 acceptableDurationRange = null;
@@ -123,12 +144,16 @@ public class LimitScalingManager {
         return acceptableDurationRange;
     }
 
+    private static boolean isApplicable(ContingencyContext context, String contingencyId) {
+        return switch (context.getContextType()) {
+            case ALL -> true;
+            case NONE -> contingencyId == null;
+            case ONLY_CONTINGENCIES -> contingencyId != null;
+            case SPECIFIC -> contingencyId != null && context.getContingencyId() != null && context.getContingencyId().equals(contingencyId);
+        };
+    }
+
     private static boolean isSupported(LimitScaling limitScaling) {
-        if (limitScaling.getContingencyContext().getContextType() != ContingencyContextType.ALL) {
-            // Contingency context NONE with empty contingency lists could be supported too.
-            LOGGER.warn("Only contingency context ALL is yet supported.");
-            return false;
-        }
         if (limitScaling.isMonitoringOnly()) {
             // This means that post-contingency limit violations with scalings must not be used for the conditions of
             // operator strategy.

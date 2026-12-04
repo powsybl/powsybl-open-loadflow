@@ -46,7 +46,7 @@ See more details on [Powsybl Core security remedial actions](inv:powsyblcore:*:*
 
 Only following limit scaling definition is supported:
 - Current limit type only (`LimitType.CURRENT` as limit type)
-- Always applied to all contingencies and in the pre-contingency state (`ContingencyContextType.ALL`)
+- All contingency contexts are supported: `ALL` (pre-contingency state and all contingencies), `NONE` (pre-contingency state only), `ONLY_CONTINGENCIES` (all the post-contingency states, and their post-actions states) and `SPECIFIC` (the post-contingency states of the given contingency, and its post-actions states)
 - Not Monitoring only (`monitoringOnly=false`), it affects the reported violations and the conditions for applying remedial actions
 - Maximum two duration criteria can be provided, and they should be of the same type
 - All network element criteria types are supported (`IdentifiableCriterion`, `NetworkElementIdListCriterion`, `LineCriterion`, `TwoWindingsTransformerCriterion`, ...). Without any criterion, the limit scaling applies to all the network elements.

@@ -22,6 +22,7 @@ import com.powsybl.contingency.violations.*;
 import com.powsybl.ieeecdf.converter.IeeeCdfNetworkFactory;
 import com.powsybl.iidm.criteria.AtLeastOneNominalVoltageCriterion;
 import com.powsybl.iidm.criteria.IdentifiableCriterion;
+import com.powsybl.iidm.criteria.NetworkElementCriterion;
 import com.powsybl.iidm.criteria.NetworkElementIdListCriterion;
 import com.powsybl.iidm.criteria.VoltageInterval;
 import com.powsybl.iidm.criteria.duration.AllTemporaryDurationCriterion;
@@ -57,6 +58,7 @@ import com.powsybl.openloadflow.sa.extensions.ContingencyLoadFlowParameters;
 import com.powsybl.openloadflow.test.CommonTestConfig;
 import com.powsybl.openloadflow.test.LoadFlowAssert;
 import com.powsybl.openloadflow.test.networks.*;
+import com.powsybl.security.LimitViolationsResult;
 import com.powsybl.security.PostContingencyComputationStatus;
 import com.powsybl.security.SecurityAnalysisParameters;
 import com.powsybl.security.SecurityAnalysisResult;
@@ -3892,6 +3894,41 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
         List<LimitViolation> violations = runWithCurrentLimitScalings(network, onL1);
         assertFalse(sidesOf(violations, "L1").isEmpty());
         assertEquals(Set.of(), sidesOf(violations, "L2"));
+    }
+
+    @Test
+    void testLimitScalingContingencyContexts() {
+        Network network = createNodeBreakerNetwork();
+        network.getLine("L1").getCurrentLimits1().ifPresent(limits -> limits.setPermanentLimit(10000));
+        network.getLine("L2").getCurrentLimits1().ifPresent(limits -> limits.setPermanentLimit(10000));
+        List<Contingency> contingencies = List.of(new Contingency("c1", new BranchContingency("L1")),
+                                                  new Contingency("c2", new BranchContingency("L2")));
+        NetworkElementIdListCriterion lines = new NetworkElementIdListCriterion(Set.of("L1", "L2"));
+
+        // Expected violated lines in N, in post contingency c1 and in post contingency c2
+        assertScalingContext(network, contingencies, ContingencyContext.all(), lines, Set.of("L1", "L2"), Set.of("L2"), Set.of("L1"));
+        assertScalingContext(network, contingencies, ContingencyContext.none(), lines, Set.of("L1", "L2"), Set.of(), Set.of());
+        assertScalingContext(network, contingencies, ContingencyContext.onlyContingencies(), lines, Set.of(), Set.of("L2"), Set.of("L1"));
+        assertScalingContext(network, contingencies, ContingencyContext.specificContingency("c2"), lines, Set.of(), Set.of(), Set.of("L1"));
+    }
+
+    private void assertScalingContext(Network network, List<Contingency> contingencies, ContingencyContext context, NetworkElementCriterion criterion,
+                                      Set<String> expectedInN, Set<String> expectedInC1, Set<String> expectedInC2) {
+        LimitScaling limitScaling = LimitScaling.builder(LimitType.CURRENT, 0.001)
+                .withContingencyContext(context)
+                .withNetworkElementCriteria(criterion)
+                .build();
+        SecurityAnalysisResult result = runSecurityAnalysis(network, contingencies, List.of(), List.of(limitScaling), new SecurityAnalysisParameters());
+        assertEquals(expectedInN, violatedSubjects(result.getPreContingencyResult().getLimitViolationsResult()));
+        assertEquals(expectedInC1, violatedSubjects(result.getPostContingencyResults().get(0).getLimitViolationsResult()));
+        assertEquals(expectedInC2, violatedSubjects(result.getPostContingencyResults().get(1).getLimitViolationsResult()));
+    }
+
+    private static Set<String> violatedSubjects(LimitViolationsResult limitViolationsResult) {
+        return limitViolationsResult.getLimitViolations().stream()
+                .filter(violation -> violation.getLimitType() == LimitViolationType.CURRENT && violation.getLimitScaling() == 0.001)
+                .map(LimitViolation::getSubjectId)
+                .collect(Collectors.toSet());
     }
 
     private static Set<String> operationalLimitsGroupIdsOf(List<LimitViolation> violations, String subjectId) {

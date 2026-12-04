@@ -43,17 +43,20 @@ public class LimitViolationManager {
 
     private final Map<Pair<Object, String>, LimitViolation> violations = new LinkedHashMap<>(); // All limit violations indexed by network element and OperationalLimitsGroup (if it exists)
 
-    public LimitViolationManager(LimitViolationManager reference, List<LimitScaling> limitScalings,
+    /**
+     * @param contingencyId id of the contingency of the post-contingency state, null for the pre-contingency state
+     */
+    public LimitViolationManager(LimitViolationManager reference, List<LimitScaling> limitScalings, String contingencyId,
                                  SecurityAnalysisParameters.IncreasedViolationsParameters parameters) {
         this.reference = reference;
         if (reference != null) {
             this.parameters = Objects.requireNonNull(parameters);
         }
-        this.limitScalingManager = LimitScalingManager.create(limitScalings);
+        this.limitScalingManager = LimitScalingManager.create(limitScalings, contingencyId);
     }
 
     public LimitViolationManager(List<LimitScaling> limitScalings) {
-        this(null, limitScalings, null);
+        this(null, limitScalings, null, null);
     }
 
     public List<LimitViolation> getLimitViolations() {

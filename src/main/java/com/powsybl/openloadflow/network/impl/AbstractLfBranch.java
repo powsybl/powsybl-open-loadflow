@@ -30,17 +30,11 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
 
     protected final LfBus bus2;
 
-    private List<LfLimitsGroup> currentLimits1;
+    private record LimitsKey(LimitScalingManager limitScalingManager, LimitType type, TwoSides side) {
+    }
 
-    private List<LfLimitsGroup> activePowerLimits1;
-
-    private List<LfLimitsGroup> apparentPowerLimits1;
-
-    private List<LfLimitsGroup> currentLimits2;
-
-    private List<LfLimitsGroup> activePowerLimits2;
-
-    private List<LfLimitsGroup> apparentPowerLimits2;
+    // Limits are cached by limit scaling manager since the scalings applicable in N and in each contingency can differ.
+    private Map<LimitsKey, List<LfLimitsGroup>> limitsCache;
 
     protected final PiModel piModel;
 
@@ -72,8 +66,6 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
     private double dummyP = Double.NaN;
 
     private double dummyQ = Double.NaN;
-
-    private static final String LIMIT_TYPE_UNSUPPORTED_TEMPLATE = "Getting %s limits is not supported.";
 
     protected AbstractLfBranch(LfNetwork network, LfBus bus1, LfBus bus2, PiModel piModel, LfNetworkParameters parameters) {
         super(network);
@@ -130,32 +122,7 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
         return bus2;
     }
 
-    private List<LfLimitsGroup> getLimits1(LimitType type) {
-        switch (type) {
-            case ACTIVE_POWER -> {
-                return activePowerLimits1;
-            }
-            case APPARENT_POWER -> {
-                return apparentPowerLimits1;
-            }
-            case CURRENT -> {
-                return currentLimits1;
-            }
-            default -> throw new UnsupportedOperationException(String.format(LIMIT_TYPE_UNSUPPORTED_TEMPLATE, type.name()));
-        }
-    }
-
-    private void setLimits1(LimitType type, List<LfLimitsGroup> limits) {
-        switch (type) {
-            case ACTIVE_POWER -> activePowerLimits1 = limits;
-            case APPARENT_POWER -> apparentPowerLimits1 = limits;
-            case CURRENT -> currentLimits1 = limits;
-            default -> throw new UnsupportedOperationException(String.format(LIMIT_TYPE_UNSUPPORTED_TEMPLATE, type.name()));
-        }
-    }
-
     private <T extends LoadingLimits> List<LfLimitsGroup> createLimits(Supplier<Map<String, T>> loadingLimitsSupplier, LimitScalingManager limitScalingManager, TwoSides side) {
-        // It is possible to apply the scalings here since the only supported ContingencyContext for LimitScaling is ALL.
         Map<String, T> allSelectedLoadingLimits = loadingLimitsSupplier.get(); // Map of all selected loading limits indexed by their operational limits group id
         List<LfLimitsGroup> limits = new ArrayList<>();
         for (Map.Entry<String, T> loadingLimitsEntry : allSelectedLoadingLimits.entrySet()) {
@@ -220,54 +187,26 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
      * then be returned to callers that require scaled limits (security analysis).
      */
     public <T extends LoadingLimits> List<LfLimitsGroup> getLimits1(LimitType type, Supplier<Map<String, T>> loadingLimitsSupplier, LimitScalingManager limitScalingManager) {
-        if (limitScalingManager == null) {
-            return createLimits(loadingLimitsSupplier, null, TwoSides.ONE);
-        }
-        List<LfLimitsGroup> limits = getLimits1(type);
-        if (limits == null) {
-            limits = createLimits(loadingLimitsSupplier, limitScalingManager, TwoSides.ONE);
-            setLimits1(type, limits);
-        }
-        return limits;
-    }
-
-    private List<LfLimitsGroup> getLimits2(LimitType type) {
-        switch (type) {
-            case ACTIVE_POWER -> {
-                return activePowerLimits2;
-            }
-            case APPARENT_POWER -> {
-                return apparentPowerLimits2;
-            }
-            case CURRENT -> {
-                return currentLimits2;
-            }
-            default -> throw new UnsupportedOperationException(String.format(LIMIT_TYPE_UNSUPPORTED_TEMPLATE, type.name()));
-        }
-    }
-
-    private void setLimits2(LimitType type, List<LfLimitsGroup> limits) {
-        switch (type) {
-            case ACTIVE_POWER -> activePowerLimits2 = limits;
-            case APPARENT_POWER -> apparentPowerLimits2 = limits;
-            case CURRENT -> currentLimits2 = limits;
-            default -> throw new UnsupportedOperationException(String.format(LIMIT_TYPE_UNSUPPORTED_TEMPLATE, type.name()));
-        }
+        return getLimits(TwoSides.ONE, type, loadingLimitsSupplier, limitScalingManager);
     }
 
     /**
      * See {@link #getLimits1(LimitType, Supplier, LimitScalingManager)}.
      */
     public <T extends LoadingLimits> List<LfLimitsGroup> getLimits2(LimitType type, Supplier<Map<String, T>> loadingLimitsSupplier, LimitScalingManager limitScalingManager) {
+        return getLimits(TwoSides.TWO, type, loadingLimitsSupplier, limitScalingManager);
+    }
+
+    private <T extends LoadingLimits> List<LfLimitsGroup> getLimits(TwoSides side, LimitType type, Supplier<Map<String, T>> loadingLimitsSupplier,
+                                                                   LimitScalingManager limitScalingManager) {
         if (limitScalingManager == null) {
-            return createLimits(loadingLimitsSupplier, null, TwoSides.TWO);
+            return createLimits(loadingLimitsSupplier, null, side);
         }
-        var limits = getLimits2(type);
-        if (limits == null) {
-            limits = createLimits(loadingLimitsSupplier, limitScalingManager, TwoSides.TWO);
-            setLimits2(type, limits);
+        if (limitsCache == null) {
+            limitsCache = new HashMap<>();
         }
-        return limits;
+        return limitsCache.computeIfAbsent(new LimitsKey(limitScalingManager, type, side),
+            k -> createLimits(loadingLimitsSupplier, limitScalingManager, side));
     }
 
     @Override
