@@ -36,6 +36,26 @@ final class ReductionUtil {
         return Set.of("VL24_0", "VL37_0", "VL43_0", "VL65_0");
     }
 
+    public static Set<String> getIEEE300InternalVlIds() {
+        return Set.of(
+            "VL1", "VL2", "VL3", "VL4", "VL5", "VL6", "VL7", "VL8", "VL9", "VL10", "VL11", "VL12", "VL13", "VL14",
+            "VL15", "VL16", "VL17", "VL19", "VL20", "VL21", "VL22", "VL23", "VL24", "VL25", "VL26", "VL27", "VL33",
+            "VL34", "VL35", "VL36", "VL37", "VL38", "VL39", "VL40", "VL41", "VL42", "VL43", "VL44", "VL45", "VL46",
+            "VL47", "VL48", "VL49", "VL51", "VL52", "VL53", "VL54", "VL55", "VL57", "VL58", "VL59", "VL60", "VL61",
+            "VL62", "VL63", "VL64", "VL69", "VL70", "VL71", "VL72", "VL73", "VL74", "VL76", "VL77", "VL78", "VL79",
+            "VL80", "VL81", "VL84", "VL85", "VL86", "VL87", "VL88", "VL89", "VL90", "VL91", "VL92", "VL94", "VL97",
+            "VL98", "VL99", "VL100", "VL102", "VL103", "VL104", "VL105", "VL107", "VL108", "VL109", "VL110", "VL112",
+            "VL113", "VL114", "VL319", "VL320", "VL322", "VL323", "VL324", "VL526", "VL528", "VL531", "VL552", "VL562",
+            "VL609", "VL7001", "VL7011", "VL7017", "VL7023", "VL7039", "VL7044", "VL7049", "VL7055", "VL7057", "VL7061",
+            "VL7071", "VL9002", "VL9003", "VL9004", "VL9005", "VL9006", "VL9007", "VL9021", "VL9022", "VL9023", "VL9024",
+            "VL9025", "VL9031", "VL9036", "VL9041", "VL9043", "VL9044", "VL9051", "VL9071", "VL9121", "VL9533"
+            );
+    }
+
+    public static Set<String> getIEEE300BoundaryBuses() {
+        return Set.of("VL130_1", "VL130_2", "VL143_1", "VL194_0", "VL195_0", "VL201_0", "VL207_0", "VL211_0");
+    }
+
     public static Network create4BusNetwork() {
         Network network = NetworkFactory.findDefault().createNetwork("network", "test");
 

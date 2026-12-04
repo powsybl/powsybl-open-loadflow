@@ -20,8 +20,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Set;
 
-import static com.powsybl.openloadflow.reduction.ReductionUtil.create4BusNetwork;
-import static com.powsybl.openloadflow.reduction.ReductionUtil.getIEEE118InternalVlIds;
+import static com.powsybl.openloadflow.reduction.ReductionUtil.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
@@ -79,6 +78,25 @@ class WardEquivalentTest {
         assertEquivalentInjection(equivalentInjections.get(1), "VL37_0", -145.76247079967044, -376.1775947471858);
         assertEquivalentInjection(equivalentInjections.get(2), "VL43_0", -24.434300573304355, -12.761481349961166);
         assertEquivalentInjection(equivalentInjections.get(3), "VL65_0", 422.40080197642396, 22.1790145472137);
+    }
+
+    @Test
+    void testWardEquivalentWithIEEE300() {
+        WardEquivalent wardEquivalent = getWardEquivalent(IeeeCdfNetworkFactory.create300(), getIEEE300InternalVlIds());
+
+        List<EquivalentBranch> equivalentBranches = wardEquivalent.getEquivalentBranches();
+        List<EquivalentShunt> equivalentShunts = wardEquivalent.getEquivalentShunts();
+        List<EquivalentInjection> equivalentInjections = wardEquivalent.getEquivalentInjections();
+
+        assertEquals(28, equivalentBranches.size());
+        assertEquivalentBranch(equivalentBranches.get(0), "VL130_1", "VL130_2", -0.0017308743148390475, -0.07210652415206903);
+        assertEquivalentBranch(equivalentBranches.get(2), "VL130_1", "VL194_0", -0.0, 0.0);
+
+        assertEquals(8, equivalentShunts.size());
+        assertEquivalentShunt(equivalentShunts.getFirst(), "VL130_1", 0.003633986322505863, 0.03411863696527623);
+
+        assertEquals(8, equivalentInjections.size());
+        assertEquivalentInjection(equivalentInjections.getFirst(), "VL130_1", 235.64174100634875, -1853.9719933295758);
     }
 
     private WardEquivalent getWardEquivalent(Network network, Set<String> internalVlIds) {
