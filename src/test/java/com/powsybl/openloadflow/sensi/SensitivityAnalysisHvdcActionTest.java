@@ -132,4 +132,34 @@ class SensitivityAnalysisHvdcActionTest extends AbstractSensitivityAnalysisTest 
         sensiParameters.getLoadFlowParameters().setHvdcAcEmulation(true);
         checkActionIsEquivalentToModifiedNetwork(network, modifiedNetwork, action, sensiParameters);
     }
+
+    /**
+     * The sensitivity to the active power set point of a line operated in AC emulation is accepted when an action
+     * disables the AC emulation: it is the one of the network on which the AC emulation is disabled.
+     */
+    @Test
+    void testSensitivityToSetPointWhenDisablingAcEmulationInAc() {
+        Network network = HvdcNetworkFactory.createWithHvdcInAcEmulation();
+        HvdcLine hvdcLine = network.getHvdcLine("hvdc34");
+        hvdcLine.setMaxP(1000);
+        hvdcLine.newExtension(HvdcAngleDroopActivePowerControlAdder.class).withDroop(180).withP0(0f).withEnabled(true).add();
+        Network modifiedNetwork = NetworkSerDe.copy(network);
+        HvdcLine modifiedLine = modifiedNetwork.getHvdcLine("hvdc34");
+        modifiedLine.getExtension(HvdcAngleDroopActivePowerControl.class).setEnabled(false);
+        modifiedLine.setActivePowerSetpoint(1.5);
+        Action action = new HvdcActionBuilder().withId("setpoint").withHvdcId("hvdc34").withAcEmulationEnabled(false)
+                .withActivePowerSetpoint(1.5).withRelativeValue(false).withConverterMode(modifiedLine.getConvertersMode()).build();
+        SensitivityAnalysisParameters sensiParameters = createParameters(false, "b1_vl_0", false);
+        sensiParameters.getLoadFlowParameters().setHvdcAcEmulation(true);
+        List<SensitivityFactor> factors = SensitivityFactor.createMatrix(SensitivityFunctionType.BRANCH_ACTIVE_POWER_1, BRANCH_IDS,
+                SensitivityVariableType.HVDC_LINE_ACTIVE_POWER, List.of("hvdc34"), false, ContingencyContext.all());
+
+        SensitivityAnalysisResult result = sensiRunner.run(network, factors, new SensitivityAnalysisRunParameters()
+                .setParameters(sensiParameters.setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.ONLY_OPERATOR_STRATEGIES))
+                .setOperatorStrategies(List.of(new OperatorStrategy("os", ContingencyContext.none(), new TrueCondition(), List.of(action.getId()))))
+                .setActions(List.of(action)));
+        SensitivityAnalysisResult expected = sensiRunner.run(modifiedNetwork, factors, new SensitivityAnalysisRunParameters()
+                .setParameters(sensiParameters.setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.NONE)));
+        check(result, new SensitivityState(null, "os"), expected, SensitivityState.PRE_CONTINGENCY, factors, 1e-2);
+    }
 }

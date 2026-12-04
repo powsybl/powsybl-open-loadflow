@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.ObjectWriter;
 import com.google.auto.service.AutoService;
 import com.powsybl.action.Action;
 import com.powsybl.action.ActionList;
+import com.powsybl.action.HvdcAction;
 import com.powsybl.action.json.ActionJsonModule;
 import com.powsybl.commons.PowsyblException;
 import com.powsybl.commons.config.PlatformConfig;
@@ -240,6 +241,12 @@ public class OpenSensitivityAnalysisProvider implements SensitivityAnalysisProvi
         } else {
             analysis = new AcSensitivityAnalysis(matrixFactory, selectedConnectivityFactory, sensitivityAnalysisParameters);
         }
+        analysis.setHvdcLinesWithAcEmulationDisabledByAction(actions.stream()
+                .filter(HvdcAction.class::isInstance)
+                .map(HvdcAction.class::cast)
+                .filter(hvdcAction -> !hvdcAction.isAcEmulationEnabled().orElse(true))
+                .map(HvdcAction::getHvdcId)
+                .collect(java.util.stream.Collectors.toSet()));
         analysis.analyse(network, workingVariantId, contingencies, operatorStrategies, actions, creationParameters, variableSets,
                 decoratedFactorReader, resultWriter, sensiReportNode, sensitivityAnalysisParametersExt, computationManager.getExecutor());
         return null;

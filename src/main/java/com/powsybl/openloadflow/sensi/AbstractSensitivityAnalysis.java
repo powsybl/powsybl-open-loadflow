@@ -53,6 +53,8 @@ import java.util.stream.Stream;
  */
 abstract class AbstractSensitivityAnalysis<V extends Enum<V> & Quantity, E extends Enum<E> & Quantity> {
 
+    private Set<String> hvdcLinesWithAcEmulationDisabledByAction = Collections.emptySet();
+
     protected static final Logger LOGGER = LoggerFactory.getLogger(AbstractSensitivityAnalysis.class);
 
     protected final MatrixFactory matrixFactory;
@@ -1431,7 +1433,10 @@ abstract class AbstractSensitivityAnalysis<V extends Enum<V> & Quantity, E exten
                 Bus bus2 = Networks.getBus(hvdcLine.getConverterStation2().getTerminal(), breakers);
 
                 if (hvdcLine.getExtension(HvdcAngleDroopActivePowerControl.class) != null) {
-                    if (hvdcLine.getExtension(HvdcAngleDroopActivePowerControl.class).isEnabled() && parameters.getLoadFlowParameters().isHvdcAcEmulation()) {
+                    // the sensitivity to the active power set point of a line operated in AC emulation is only defined in
+                    // the states where an action has disabled its AC emulation
+                    if (hvdcLine.getExtension(HvdcAngleDroopActivePowerControl.class).isEnabled() && parameters.getLoadFlowParameters().isHvdcAcEmulation()
+                            && !hvdcLinesWithAcEmulationDisabledByAction.contains(variableId)) {
                         throw new PowsyblException("HVDC line " + variableId + " has AC emulation enabled, HVDC_LINE_ACTIVE_POWER sensitivity is not supported");
                     }
                 }
@@ -1710,6 +1715,14 @@ abstract class AbstractSensitivityAnalysis<V extends Enum<V> & Quantity, E exten
 
     protected static int getLegNumber(SensitivityVariableType type) {
         return type.getSide().orElseThrow(() -> new PowsyblException("Cannot convert variable type " + type + " to a leg number"));
+    }
+
+    /**
+     * Declares the HVDC lines whose AC emulation is disabled by an action of the operator strategies: a sensitivity
+     * to their active power set point is accepted, though they are operated in AC emulation in the base case.
+     */
+    public void setHvdcLinesWithAcEmulationDisabledByAction(Set<String> hvdcLineIds) {
+        this.hvdcLinesWithAcEmulationDisabledByAction = Objects.requireNonNull(hvdcLineIds);
     }
 
     public abstract void analyse(Network network, String workingVariantId, List<Contingency> contingencies, List<OperatorStrategy> operatorStrategies,
