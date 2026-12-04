@@ -3,9 +3,7 @@ package com.powsybl.openloadflow.equations;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
+import java.util.*;
 
 /**
  * An index that lists all the equations (it is different than EquationSystemIndex because it can store all equations
@@ -22,14 +20,28 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
 
     private final VariablePairing<V, E> variablePairing;
 
+    private final Map<Integer, List<Equation<V, E>>> allSortedEquationsMap;
+
     public FixedEquationSystemIndex(EquationSystem<V, E> equationSystem, VariablePairing<V, E> variablePairing) {
         super(equationSystem);
         this.variablePairing = variablePairing;
+        this.allSortedEquationsMap = new TreeMap<>();
     }
 
     public VariablePairing<V, E> getVariablePairing() {
         return variablePairing;
     }
+
+    @Override
+    protected void addEquation(SingleEquation<V, E> equation) {
+        sortedSetSingleEquationsToSolve.add(equation);
+        for (SingleEquationTerm<V, E> term : equation.getTerms()) {
+            if (term.isActive()) {
+                addTerm(term);
+            }
+        }
+    }
+
 
     @Override
     protected void updateVariablesToFind() {
@@ -54,17 +66,24 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
 
     @Override
     protected void updateEquationsToSolve() {
+        sortedSingleEquationsToSolve = sortedSetSingleEquationsToSolve.stream().toList();
+
         super.updateEquationsToSolve();
+        allSortedEquationsMap.clear();
         columnCount = 0;
-        // Pairing equations;
         for (Variable<V> v : sortedVariablesToFind) {
             int column = v.getRow(); // Pairing the column to the same variable row
             List<Equation<V, E>> equations = variablePairing.getAlternativeEquations(v);
             for (Equation<V, E> eq : equations) {
                 eq.setColumn(column);
+                allSortedEquationsMap.computeIfAbsent(column, k -> new ArrayList<>()).add(eq);
             }
             columnCount++;
         }
         equationsIndexValid = true;
+    }
+
+    public Map<Integer, List<Equation<V, E>>> getAllSortedEquationsMap() {
+        return allSortedEquationsMap;
     }
 }

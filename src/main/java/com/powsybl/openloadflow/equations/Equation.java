@@ -38,9 +38,6 @@ public interface Equation<V extends Enum<V> & Quantity, E extends Enum<E> & Quan
 
     EquationSystem<V, E> getEquationSystem();
 
-    // An equation holds matrix cells for each of its derivative, returning the corresponding matrix indices
-    int[] getMatrixElementIndices();
-
     // An equation holds matrix cells for each of its derivative, returning the corresponding variable rows
     int[] getVariableRowIndices();
 

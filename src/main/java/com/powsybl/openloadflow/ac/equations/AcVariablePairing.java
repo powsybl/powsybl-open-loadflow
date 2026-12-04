@@ -15,6 +15,7 @@ import com.powsybl.openloadflow.network.*;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 
@@ -28,6 +29,8 @@ public final class AcVariablePairing implements VariablePairing<AcVariableType, 
     private final LfNetwork network;
 
     private EquationSystem<AcVariableType, AcEquationType> equationSystem;
+
+    private Map<Variable<AcVariableType>, List<Equation<AcVariableType, AcEquationType>>> alternativeEquationsMap;
 
     public AcVariablePairing(LfNetwork network) {
         this.network = Objects.requireNonNull(network);
@@ -60,6 +63,8 @@ public final class AcVariablePairing implements VariablePairing<AcVariableType, 
         return switch (variableType) {
             case AcVariableType.BUS_PHI -> List.of(BUS_TARGET_P, BUS_TARGET_PHI, BUS_DISTR_SLACK_P);
             case AcVariableType.BUS_V -> List.of(BUS_TARGET_Q, BUS_TARGET_V, DISTR_Q);
+            case AcVariableType.DUMMY_P -> List.of(DUMMY_TARGET_P, ZERO_PHI);
+            case AcVariableType.DUMMY_Q -> List.of(DUMMY_TARGET_Q, ZERO_V);
             default -> null;
         };
     }

@@ -1,7 +1,10 @@
 package com.powsybl.openloadflow.equations;
 
 import com.google.common.base.Stopwatch;
+import com.powsybl.math.matrix.Matrix;
 import com.powsybl.math.matrix.MatrixFactory;
+import gnu.trove.map.TIntIntMap;
+import gnu.trove.map.hash.TIntIntHashMap;
 
 import java.util.*;
 import java.util.concurrent.TimeUnit;
@@ -10,14 +13,30 @@ import static com.powsybl.openloadflow.util.Markers.PERFORMANCE_MARKER;
 
 public class FixedJacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E> & Quantity> extends JacobianMatrix<V, E> {
 
-    private final VariablePairing<V, E> variablePairing;
-
     private final FixedEquationSystemIndex<V, E> fixedEquationSystemIndex;
+
+    private final TIntIntMap identityMatrixElementIndices;
 
     public FixedJacobianMatrix(EquationSystem<V, E> equationSystem, MatrixFactory matrixFactory) {
         super(equationSystem, matrixFactory, true);
-        this.fixedEquationSystemIndex = (FixedEquationSystemIndex<V, E>) equationSystem.getIndex(); // TO DO better way ??
-        this.variablePairing = fixedEquationSystemIndex.getVariablePairing();
+        this.fixedEquationSystemIndex = (FixedEquationSystemIndex<V, E>) equationSystem.getIndex(); // FixedJacobianMatrix can only work if the index is a FixedEquationSystemIndex
+        this.identityMatrixElementIndices = new TIntIntHashMap();
+    }
+
+    // Changing status update compared to JacobianMatrix, only variable change can trigger a Status.STRUCTURE_CHANGE
+    @Override
+    public void onEquationChange(SingleEquation<V, E> equation, ChangeType changeType) {
+        updateStatus(Status.VALUES_AND_ZEROS_INVALID); // instead of STRUCTURE_CHANGE in EquationSystemIndex
+    }
+
+    @Override
+    public void onEquationArrayChange(EquationArray<V, E> equationArray, ChangeType changeType) {
+        updateStatus(Status.VALUES_AND_ZEROS_INVALID); // instead of STRUCTURE_CHANGE in EquationSystemIndex
+    }
+
+    @Override
+    public void onEquationIndexOrderChanged() {
+        updateStatus(Status.VALUES_AND_ZEROS_INVALID); // instead of STRUCTURE_CHANGE in EquationSystemIndex
     }
 
     protected void initDer() {
@@ -34,7 +53,45 @@ public class FixedJacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E>
 
         createFixedJacobianMatrix();
         updateDer(true);
-        LOGGER.debug(PERFORMANCE_MARKER, "Full Jacobian matrix built in {} us", stopwatch.elapsed(TimeUnit.MICROSECONDS));
+        LOGGER.debug(PERFORMANCE_MARKER, "Fixed Jacobian matrix built in {} us", stopwatch.elapsed(TimeUnit.MICROSECONDS));
+    }
+
+    // Class used to safely fill a Matrix, in particular for Sparse Matrix, a row should not be added twice in the same column
+    private static final class MatrixColumnFiller {
+
+        private final int[] alreadyComputedVariableRows;
+        private final int[] alreadyComputedMatrixElementIndices;
+        private int count;
+
+        MatrixColumnFiller(int allocatedSize) {
+            alreadyComputedMatrixElementIndices = new int[allocatedSize];
+            alreadyComputedVariableRows = new int[allocatedSize];
+            count = 0;
+        }
+
+        void reset() {
+            count = 0;
+        }
+
+        int addZeroAndGetIndex(Matrix matrix, int row, int column) {
+            int matrixElementIndex = checkAlreadyComputed(row);
+            if (matrixElementIndex == -1) {
+                matrixElementIndex = matrix.addAndGetIndex(row, column, 0);
+                alreadyComputedVariableRows[count] = row;
+                alreadyComputedMatrixElementIndices[count] = matrixElementIndex;
+                count++;
+            }
+            return matrixElementIndex;
+        }
+
+        int checkAlreadyComputed(int row) {
+            for (int i = 0; i < count; i++) {
+                if (alreadyComputedVariableRows[i] == row) {
+                    return alreadyComputedMatrixElementIndices[i];
+                }
+            }
+            return -1;
+        }
     }
 
     private void createFixedJacobianMatrix() {
@@ -43,21 +100,23 @@ public class FixedJacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E>
         int estimatedNonZeroValueCount = rowCount * 3;
         matrix = matrixFactory.create(rowCount, columnCount, estimatedNonZeroValueCount);
 
-        // Pairing equations;
-        for (Variable<V> v : equationSystem.getIndex().getSortedVariablesToFind()) {
-            int column = v.getRow(); // Pairing the column to the same variable row
-            List<Equation<V, E>> equations = variablePairing.getAlternativeEquations(v);
+        MatrixColumnFiller matrixColumnFiller = new MatrixColumnFiller(rowCount);
+        for (Map.Entry<Integer, List<Equation<V, E>>> entry : fixedEquationSystemIndex.getAllSortedEquationsMap().entrySet()) {
+            int column = entry.getKey();
+            matrixColumnFiller.reset();
+            List<Equation<V, E>> equations = entry.getValue();
             for (Equation<V, E> eq : equations) {
-                // Replacing matrix element indexes (equivalent to replacing one column to another place of the matrix)
-                int[] oldMatrixElementIndices = eq.getMatrixElementIndices();
+                // Replacing matrix element indices (equivalent to replacing one column to another place of the matrix)
                 int[] variableRows = eq.getVariableRowIndices();
-                int[] newMatrixElementIndices = new int[oldMatrixElementIndices.length];
-                for (int i = 0; i < oldMatrixElementIndices.length; i++) {
-                    int newMatrixElementIndex = matrix.addAndGetIndex(variableRows[i], column, 0);
-                    newMatrixElementIndices[i] = newMatrixElementIndex;
+                int[] newMatrixElementIndices = new int[variableRows.length];
+                for (int i = 0; i < variableRows.length; i++) {
+                    newMatrixElementIndices[i] = matrixColumnFiller.addZeroAndGetIndex(matrix, variableRows[i], column);
                 }
                 eq.replaceMatrixElementIndices(newMatrixElementIndices);
             }
+            // Adding (if non existing) a zero in the diagonal for identity (used if the variable is deactivated)
+            int identityMatrixElementIndex = matrixColumnFiller.addZeroAndGetIndex(matrix, column, column);
+            identityMatrixElementIndices.put(column, identityMatrixElementIndex);
         }
     }
 }

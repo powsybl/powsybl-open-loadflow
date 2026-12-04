@@ -215,11 +215,6 @@ public class SingleEquation<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
     }
 
     @Override
-    public int[] getMatrixElementIndices() {
-        return matrixElementIndexes;
-    }
-
-    @Override
     public int[] getVariableRowIndices() {
         return variableRowsIndices;
     }

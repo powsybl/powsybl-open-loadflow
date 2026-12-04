@@ -27,14 +27,14 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
 
     protected final EquationSystem<V, E> equationSystem;
 
-    private final Set<SingleEquation<V, E>> sortedSetEquationsToSolve = new TreeSet<>();
+    protected final Set<SingleEquation<V, E>> sortedSetSingleEquationsToSolve = new TreeSet<>();
 
     // variable reference counting in equation terms
     protected final Map<Variable<V>, MutableInt> sortedMapVariablesToFindRefCount = new TreeMap<>();
 
-    private List<SingleEquation<V, E>> sortedSingleEquationsToSolve = Collections.emptyList();
+    protected List<SingleEquation<V, E>> sortedSingleEquationsToSolve = Collections.emptyList();
 
-    private List<EquationArray<V, E>> sortedEquationArraysToSolve = Collections.emptyList();
+    protected List<EquationArray<V, E>> sortedEquationArraysToSolve = Collections.emptyList();
 
     protected List<Variable<V>> sortedVariablesToFind = Collections.emptyList();
 
@@ -108,7 +108,7 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
     }
 
     private void updateEquationsToSolve(Predicate<E> isSeparatedInFirstPart) {
-        sortedSingleEquationsToSolve = sortedSetEquationsToSolve.stream().toList();
+        sortedSingleEquationsToSolve = sortedSetSingleEquationsToSolve.stream().toList();
         sortedEquationArraysToSolve = new ArrayList<>();
         columnCount = 0;
         columnCountFromArrayEquations = 0;
@@ -180,7 +180,7 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
         updateVariablesToFind(isVariableSeparatedInFirstPart);
     }
 
-    private void addTerm(SingleEquationTerm<V, E> term) {
+    protected void addTerm(SingleEquationTerm<V, E> term) {
         notifyEquationTermChange(term);
         addVariables(term.getVariables());
     }
@@ -199,8 +199,8 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
         }
     }
 
-    private void addEquation(SingleEquation<V, E> equation) {
-        sortedSetEquationsToSolve.add(equation);
+    protected void addEquation(SingleEquation<V, E> equation) {
+        sortedSetSingleEquationsToSolve.add(equation);
         equationsIndexValid = false;
         for (SingleEquationTerm<V, E> term : equation.getTerms()) {
             if (term.isActive()) {
@@ -210,7 +210,7 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
         notifyEquationChange(equation, EquationSystemIndexListener.ChangeType.ADDED);
     }
 
-    private void removeTerm(SingleEquationTerm<V, E> term) {
+    protected void removeTerm(SingleEquationTerm<V, E> term) {
         notifyEquationTermChange(term);
         removeVariables(term.getVariables());
     }
@@ -232,7 +232,7 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
 
     private void removeEquation(SingleEquation<V, E> equation) {
         equation.setColumn(-1);
-        sortedSetEquationsToSolve.remove(equation);
+        sortedSetSingleEquationsToSolve.remove(equation);
         equationsIndexValid = false;
         for (SingleEquationTerm<V, E> term : equation.getTerms()) {
             if (term.isActive()) {
