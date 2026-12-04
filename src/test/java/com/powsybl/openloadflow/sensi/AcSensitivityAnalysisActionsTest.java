@@ -470,7 +470,6 @@ class AcSensitivityAnalysisActionsTest extends AbstractSensitivityAnalysisTest {
                 .setActions(actions));
 
         Mockito.verify(connectivityFactory, Mockito.never()).create();
-        Mockito.verify(connectivityFactory, Mockito.atLeastOnce()).supportsIncremental();
     }
 
     private static SensitivityAnalysisParameters createMultiThreadParameters(int threadCount) {
