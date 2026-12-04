@@ -9,8 +9,8 @@ package com.powsybl.openloadflow.graph;
 
 import com.powsybl.commons.PowsyblException;
 import com.powsybl.openloadflow.graph.dtree.AbstractSetView;
-import gnu.trove.map.hash.THashMap;
-import gnu.trove.set.hash.THashSet;
+import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -85,7 +85,7 @@ public class ModificationsContext<V, E> {
             // result = after - before
             Set<V> result = getVerticesNotInMainComponentAfter().stream()
                     .filter(v -> !verticesNotInMainComponentBefore.contains(v)) // filter before doing the copy
-                    .collect(Collectors.toCollection(THashSet::new));
+                    .collect(Collectors.toCollection(ObjectOpenHashSet::new));
 
             if (!result.isEmpty()) {
                 // remove vertices added in between
@@ -118,7 +118,7 @@ public class ModificationsContext<V, E> {
             Set<V> verticesNotInMainComponentAfter = getVerticesNotInMainComponentAfter();
             Set<V> result = verticesNotInMainComponentBefore.stream()
                     .filter(v -> !verticesNotInMainComponentAfter.contains(v)) // filter before doing the copy
-                    .collect(Collectors.toCollection(THashSet::new));
+                    .collect(Collectors.toCollection(ObjectOpenHashSet::new));
 
             // add vertices added to main component in between
             // note that there is no VertexRemove modification, thus we do not need to check if vertex is in the graph before / in the end
@@ -135,7 +135,7 @@ public class ModificationsContext<V, E> {
     private Set<E> computeEdgesRemovedFromMainComponent(GraphModel<V, E> graph) {
         Set<V> verticesRemoved = getVerticesRemovedFromMainComponent();
         Set<E> result = verticesRemoved.stream().map(graph::getNeighborEdgesOf).flatMap(Set::stream)
-                .collect(Collectors.toCollection(THashSet::new));
+                .collect(Collectors.toCollection(ObjectOpenHashSet::new));
 
         // We need to look in modifications to adjust the computation of the edges above, indeed:
         //  - result contains the edges which were added in the small components
@@ -161,7 +161,7 @@ public class ModificationsContext<V, E> {
 
     private Set<E> computeEdgesAddedToMainComponent(GraphModel<V, E> graph) {
         Set<E> result = getVerticesAddedToMainComponent().stream().map(graph::getNeighborEdgesOf).flatMap(Set::stream)
-                .collect(Collectors.toCollection(THashSet::new));
+                .collect(Collectors.toCollection(ObjectOpenHashSet::new));
 
         // We need to look in modifications to adjust the computation of the edges above
         // Indeed result is missing the edges added in main component with an EdgeAdd modification
@@ -184,7 +184,7 @@ public class ModificationsContext<V, E> {
             edgeFirstModificationMap = modifications.stream()
                     .filter(AbstractEdgeModification.class::isInstance)
                     .map(m -> (AbstractEdgeModification<V, E>) m)
-                    .collect(Collectors.toMap(m -> m.e, m -> m, (m1, m2) -> m1, THashMap::new));
+                    .collect(Collectors.toMap(m -> m.e, m -> m, (m1, m2) -> m1, Object2ObjectOpenHashMap::new));
         }
     }
 

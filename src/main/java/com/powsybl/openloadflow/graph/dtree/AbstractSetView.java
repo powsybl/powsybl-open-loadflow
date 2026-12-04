@@ -8,7 +8,7 @@
 package com.powsybl.openloadflow.graph.dtree;
 
 import com.powsybl.openloadflow.graph.GraphConnectivity;
-import gnu.trove.set.hash.THashSet;
+import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 
 import java.util.AbstractSet;
 import java.util.Collection;
@@ -32,7 +32,7 @@ public abstract class AbstractSetView<E> extends AbstractSet<E> {
      */
     public static <V> Set<V> copyIfNeeded(Set<V> set) {
         if (set instanceof AbstractSetView<V>) {
-            return new THashSet<>(set);
+            return new ObjectOpenHashSet<>(set);
         }
         return set;
     }
