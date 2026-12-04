@@ -162,7 +162,7 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
             limits.add(LfLimitsGroup.createSortedLimitsList(loadingLimits,
                     operationalLimitsGroupId,
                     side == TwoSides.ONE ? bus1 : bus2,
-                    getLimitScalings(side, limitScalingManager, loadingLimits)));
+                    getLimitScalings(side, limitScalingManager, loadingLimits, operationalLimitsGroupId)));
         }
         return limits;
     }
@@ -173,10 +173,11 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
      *  <li>the value for the permanent limit is stored at index 0, values for the temporary limits are stored from index 1;</li>
      *  <li>if no scaling is detected for a limit, the corresponding value is set to 1;</li>
      *  <li>if several LimitScalings are applicable for the same limit, the last one is used;</li>
+     *  <li>a scaling that specifies operational limits group ids only applies to the limits of these groups;</li>
      * </ul></p>
      * <p>This method may return an empty list when no scaling apply.</p>
      */
-    protected static double[] createLimitScalings(LimitScalingManager limitScalingManager, LoadingLimits limits, double nominalV) {
+    protected static double[] createLimitScalings(LimitScalingManager limitScalingManager, LoadingLimits limits, String operationalLimitsGroupId, double nominalV) {
         if (limits == null) {
             return new double[] {};
         }
@@ -190,7 +191,7 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
         double[] limitScalings = new double[limits.getTemporaryLimits().size() + 1];
         Arrays.fill(limitScalings, 1.);
         for (LimitScalingManager.TerminalLimitScaling terminalLimitScaling : limitScalingManager.getTerminalLimitScalings()) {
-            if (terminalLimitScaling.nominalV().contains(nominalV)) {
+            if (terminalLimitScaling.nominalV().contains(nominalV) && terminalLimitScaling.appliesTo(operationalLimitsGroupId)) {
                 if (terminalLimitScaling.isPermanent()) {
                     limitScalings[0] = terminalLimitScaling.scaling();
                 }

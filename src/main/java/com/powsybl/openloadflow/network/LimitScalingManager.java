@@ -38,10 +38,18 @@ public class LimitScalingManager {
 
     /**
      * @param acceptableDuration can be null
+     * @param operationalLimitsGroupIds ids of the operational limits groups the scaling applies to, all groups if empty
      */
     public record TerminalLimitScaling(Range<Double> nominalV, boolean isPermanent, Range<Integer> acceptableDuration,
-                                         double scaling) {
+                                         double scaling, List<String> operationalLimitsGroupIds) {
 
+        public TerminalLimitScaling(Range<Double> nominalV, boolean isPermanent, Range<Integer> acceptableDuration, double scaling) {
+            this(nominalV, isPermanent, acceptableDuration, scaling, List.of());
+        }
+
+        public boolean appliesTo(String operationalLimitsGroupId) {
+            return operationalLimitsGroupIds.isEmpty() || operationalLimitsGroupIds.contains(operationalLimitsGroupId);
+        }
     }
 
     private final List<TerminalLimitScaling> terminalLimitScalings = new ArrayList<>();
@@ -93,7 +101,8 @@ public class LimitScalingManager {
                                 .toList();
 
                 for (DoubleRange nominalVoltageRange : nominalVoltageRanges) {
-                    limitScalingManager.addTerminalLimitScaling(new TerminalLimitScaling(nominalVoltageRange, permanent, acceptableDurationRange, limitScaling.getValue()));
+                    limitScalingManager.addTerminalLimitScaling(new TerminalLimitScaling(nominalVoltageRange, permanent, acceptableDurationRange, limitScaling.getValue(),
+                            List.copyOf(limitScaling.getOperationalLimitsGroupIdsSelection())));
                 }
             }
         }
@@ -144,11 +153,6 @@ public class LimitScalingManager {
             LOGGER.warn("When two duration criteria are provided, they cannot be of the same type");
             return false;
         }
-        if (!limitScaling.getOperationalLimitsGroupIdsSelection().isEmpty()) {
-            LOGGER.warn("Limit scaling with only a specified operational limits groups to be applied on are not yet supported.");
-            return false;
-        }
-
         return true;
     }
 }

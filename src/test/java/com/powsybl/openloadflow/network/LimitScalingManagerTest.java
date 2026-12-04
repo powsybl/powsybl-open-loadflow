@@ -238,7 +238,7 @@ class LimitScalingManagerTest {
     }
 
     @Test
-    void limitScalingsSpecifiedOperationalLimitsGroupNotSupportedTest() {
+    void limitScalingsSpecifiedOperationalLimitsGroupTest() {
         String limitGroup1 = "limitGroup1";
         LimitScaling limitScaling = LimitScaling.builder(LimitType.CURRENT, 0.9)
                 .withNetworkElementCriteria(new IdentifiableCriterion(
@@ -247,6 +247,15 @@ class LimitScalingManagerTest {
                 .withOperationalLimitsGroupIdSelection(limitGroup1)
                 .build();
         LimitScalingManager limitScalingManager = LimitScalingManager.create(List.of(limitScaling));
-        assertTrue(limitScalingManager.isEmpty());
+        assertFalse(limitScalingManager.isEmpty());
+        LimitScalingManager.TerminalLimitScaling terminalLimitScaling = limitScalingManager.getTerminalLimitScalings().getFirst();
+        assertEquals(List.of(limitGroup1), terminalLimitScaling.operationalLimitsGroupIds());
+        assertTrue(terminalLimitScaling.appliesTo(limitGroup1));
+        assertFalse(terminalLimitScaling.appliesTo("otherGroup"));
+
+        LimitScaling allGroupsLimitScaling = LimitScaling.builder(LimitType.CURRENT, 0.9).build();
+        terminalLimitScaling = LimitScalingManager.create(List.of(allGroupsLimitScaling)).getTerminalLimitScalings().getFirst();
+        assertTrue(terminalLimitScaling.operationalLimitsGroupIds().isEmpty());
+        assertTrue(terminalLimitScaling.appliesTo(limitGroup1));
     }
 }

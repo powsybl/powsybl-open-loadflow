@@ -390,7 +390,7 @@ public class LfSwitch extends AbstractLfBranch {
     }
 
     @Override
-    public double[] getLimitScalings(TwoSides side, LimitScalingManager limitScalingManager, LoadingLimits limits) {
+    public double[] getLimitScalings(TwoSides side, LimitScalingManager limitScalingManager, LoadingLimits limits, String operationalLimitsGroupId) {
         return new double[] {};
     }
 

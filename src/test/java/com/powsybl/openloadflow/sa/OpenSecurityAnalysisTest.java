@@ -3856,6 +3856,35 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
         assertEquals(945.51416, limitViolations.get(0).getValue(), 0.0001);
     }
 
+    @Test
+    void testLimitScalingOnSelectedOperationalLimitsGroupOnly() {
+        Network network = createNodeBreakerNetwork();
+        network.getLine("L1").getCurrentLimits1().ifPresent(limits -> limits.setPermanentLimit(200));
+        network.getLine("L1").getOrCreateSelectedOperationalLimitsGroup1("ADDITIONAL_OPERATIONAL_LIMITS_GROUP").newCurrentLimits()
+                .setPermanentLimit(300)
+                .add();
+        network.getLine("L1").addSelectedOperationalLimitsGroups(TwoSides.ONE, "DEFAULT");
+
+        // both groups are violated without scaling
+        List<LimitViolation> violations = runSecurityAnalysis(network, List.of()).getPreContingencyResult().getLimitViolationsResult().getLimitViolations();
+        assertEquals(Set.of("DEFAULT", "ADDITIONAL_OPERATIONAL_LIMITS_GROUP"), operationalLimitsGroupIdsOf(violations, "L1"));
+
+        // the scaling only applies to the additional group which is no more violated
+        LimitScaling limitScaling = LimitScaling.builder(LimitType.CURRENT, 1000.)
+                .withOperationalLimitsGroupIdSelection("ADDITIONAL_OPERATIONAL_LIMITS_GROUP")
+                .build();
+        violations = runSecurityAnalysis(network, List.of(), List.of(), List.of(limitScaling), new SecurityAnalysisParameters())
+                .getPreContingencyResult().getLimitViolationsResult().getLimitViolations();
+        assertEquals(Set.of("DEFAULT"), operationalLimitsGroupIdsOf(violations, "L1"));
+    }
+
+    private static Set<String> operationalLimitsGroupIdsOf(List<LimitViolation> violations, String subjectId) {
+        return violations.stream()
+                .filter(violation -> violation.getSubjectId().equals(subjectId))
+                .map(LimitViolation::getOperationalLimitsGroupId)
+                .collect(Collectors.toSet());
+    }
+
     private List<LimitViolation> runWithCurrentLimitScalings(Network network, LimitScaling... limitScalings) {
         SecurityAnalysisResult result = runSecurityAnalysis(network, List.of(), List.of(), List.of(limitScalings), new SecurityAnalysisParameters());
         assertSame(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getPreContingencyResult().getStatus());

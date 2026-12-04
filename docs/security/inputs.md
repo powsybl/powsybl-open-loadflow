@@ -50,7 +50,7 @@ Only following limit scaling definition is supported:
 - Not Monitoring only (`monitoringOnly=false`), it affects the reported violations and the conditions for applying remedial actions
 - Maximum two duration criteria can be provided, and they should be of the same type
 - No identifiable criterion class among the criteria
-- The limit scaling is applied on all the operational limits groups, so restriction to apply it on a specified list of operational limits groups will be rejected.
+- The limit scaling is applied on all the selected operational limits groups, unless a list of operational limits groups ids is provided (`operationalLimitsGroupIdsSelection`): in that case, it is only applied on the limits of these groups.
 
 So if you want to use limit scalings you can follow this kind of example:
 ```

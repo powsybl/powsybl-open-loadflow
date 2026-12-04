@@ -157,9 +157,9 @@ public class LfTieLineBranch extends AbstractImpedantLfBranch {
     }
 
     @Override
-    public double[] getLimitScalings(TwoSides side, LimitScalingManager limitScalingManager, LoadingLimits limits) {
+    public double[] getLimitScalings(TwoSides side, LimitScalingManager limitScalingManager, LoadingLimits limits, String operationalLimitsGroupId) {
         BoundaryLine boundaryLine = side == TwoSides.ONE ? boundaryLine1Ref.get() : boundaryLine2Ref.get();
-        return createLimitScalings(limitScalingManager, limits, boundaryLine.getTerminal().getVoltageLevel().getNominalV());
+        return createLimitScalings(limitScalingManager, limits, operationalLimitsGroupId, boundaryLine.getTerminal().getVoltageLevel().getNominalV());
     }
 
     @Override

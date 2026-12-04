@@ -285,7 +285,7 @@ public interface LfBranch extends LfElement, LfCopyable<LfBranch, LfNetwork> {
         return Collections.emptyList();
     }
 
-    double[] getLimitScalings(TwoSides side, LimitScalingManager limitScalingManager, LoadingLimits limits);
+    double[] getLimitScalings(TwoSides side, LimitScalingManager limitScalingManager, LoadingLimits limits, String operationalLimitsGroupId);
 
     void updateState(LfNetworkStateUpdateParameters parameters, LfNetworkUpdateReport updateReport);
 

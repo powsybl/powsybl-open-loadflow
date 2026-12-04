@@ -43,6 +43,8 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class LfNetworkTest extends AbstractSerDeTest {
 
+    private static final String DEFAULT_GROUP_ID = "DEFAULT";
+
     @Override
     @BeforeEach
     public void setUp() throws IOException {
@@ -285,10 +287,10 @@ class LfNetworkTest extends AbstractSerDeTest {
 
         LfBranch lfBranch = lfNetworks.get(0).getBranchById("NHV1_NHV2_1");
         Branch<?> branch = network.getBranch("NHV1_NHV2_1");
-        double[] scalings = lfBranch.getLimitScalings(TwoSides.ONE, limitScalingManager, branch.getNullableCurrentLimits1());
+        double[] scalings = lfBranch.getLimitScalings(TwoSides.ONE, limitScalingManager, branch.getNullableCurrentLimits1(), DEFAULT_GROUP_ID);
         assertEquals(1, scalings.length);
         assertEquals(0.5, scalings[0], 0.001); // PATL
-        scalings = lfBranch.getLimitScalings(TwoSides.TWO, limitScalingManager, branch.getNullableCurrentLimits2());
+        scalings = lfBranch.getLimitScalings(TwoSides.TWO, limitScalingManager, branch.getNullableCurrentLimits2(), DEFAULT_GROUP_ID);
         assertEquals(4, scalings.length);
         assertEquals(0.5, scalings[0], 0.001); // PATL
         assertEquals(0.8, scalings[1], 0.001); // TATL 600s
@@ -297,14 +299,39 @@ class LfNetworkTest extends AbstractSerDeTest {
 
         lfBranch = lfNetworks.get(0).getBranchById("NHV1_NHV2_2");
         branch = network.getBranch("NHV1_NHV2_2");
-        scalings = lfBranch.getLimitScalings(TwoSides.ONE, limitScalingManager, branch.getNullableCurrentLimits1());
+        scalings = lfBranch.getLimitScalings(TwoSides.ONE, limitScalingManager, branch.getNullableCurrentLimits1(), DEFAULT_GROUP_ID);
         assertEquals(3, scalings.length);
         assertEquals(0.5, scalings[0], 0.001); // PATL
         assertEquals(0.8, scalings[1], 0.001); // TATL 1200s
         assertEquals(0.9, scalings[2], 0.001); // TATL 60s
-        scalings = lfBranch.getLimitScalings(TwoSides.TWO, limitScalingManager, branch.getNullableCurrentLimits2());
+        scalings = lfBranch.getLimitScalings(TwoSides.TWO, limitScalingManager, branch.getNullableCurrentLimits2(), DEFAULT_GROUP_ID);
         assertEquals(1, scalings.length);
         assertEquals(0.5, scalings[0], 0.001); // PATL
+    }
+
+    @Test
+    void testLimitScalingsOnSelectedOperationalLimitsGroups() {
+        Network network = EurostagFactory.fix(EurostagTutorialExample1Factory.createWithFixedCurrentLimits());
+        List<LfNetwork> lfNetworks = Networks.load(network, new FirstSlackBusSelector());
+        LfBranch lfBranch = lfNetworks.get(0).getBranchById("NHV1_NHV2_1");
+        Branch<?> branch = network.getBranch("NHV1_NHV2_1");
+
+        LimitScalingManager limitScalingManager = new LimitScalingManager();
+        limitScalingManager.addTerminalLimitScaling(
+                new LimitScalingManager.TerminalLimitScaling(Range.of(300., 500.), true, null, 0.5, List.of("OTHER")));
+        limitScalingManager.addTerminalLimitScaling(
+                new LimitScalingManager.TerminalLimitScaling(Range.of(300., 500.), true, null, 0.7, List.of(DEFAULT_GROUP_ID, "ANOTHER")));
+
+        // scaling only applies to the groups it lists
+        double[] scalings = lfBranch.getLimitScalings(TwoSides.ONE, limitScalingManager, branch.getNullableCurrentLimits1(), DEFAULT_GROUP_ID);
+        assertEquals(1, scalings.length);
+        assertEquals(0.7, scalings[0], 0.001);
+        scalings = lfBranch.getLimitScalings(TwoSides.ONE, limitScalingManager, branch.getNullableCurrentLimits1(), "OTHER");
+        assertEquals(1, scalings.length);
+        assertEquals(0.5, scalings[0], 0.001);
+        scalings = lfBranch.getLimitScalings(TwoSides.ONE, limitScalingManager, branch.getNullableCurrentLimits1(), "NOT_LISTED");
+        assertEquals(1, scalings.length);
+        assertEquals(1., scalings[0], 0.001);
     }
 
     @Test
@@ -317,11 +344,11 @@ class LfNetworkTest extends AbstractSerDeTest {
         Branch<?> branch = network.getBranch("NHV1_NHV2_2");
 
         // No scalings because the LimitScalingManager is null
-        double[] scalings = lfBranch.getLimitScalings(TwoSides.ONE, null, branch.getNullableCurrentLimits1());
+        double[] scalings = lfBranch.getLimitScalings(TwoSides.ONE, null, branch.getNullableCurrentLimits1(), DEFAULT_GROUP_ID);
         assertEquals(0, scalings.length);
 
         // No scalings because the LimitScalingManager is empty
-        scalings = lfBranch.getLimitScalings(TwoSides.ONE, new LimitScalingManager(), branch.getNullableCurrentLimits1());
+        scalings = lfBranch.getLimitScalings(TwoSides.ONE, new LimitScalingManager(), branch.getNullableCurrentLimits1(), DEFAULT_GROUP_ID);
         assertEquals(0, scalings.length);
 
         // No scaling applies because the line isn't within the nominal voltage range => all values equals to 1.
@@ -329,7 +356,7 @@ class LfNetworkTest extends AbstractSerDeTest {
                 new LimitScalingManager.TerminalLimitScaling(Range.of(100., 200.), true, null, 0.5);
         LimitScalingManager limitScalingManager0 = new LimitScalingManager();
         limitScalingManager0.addTerminalLimitScaling(terminalLimitScaling0);
-        scalings = lfBranch.getLimitScalings(TwoSides.ONE, limitScalingManager0, branch.getNullableCurrentLimits1());
+        scalings = lfBranch.getLimitScalings(TwoSides.ONE, limitScalingManager0, branch.getNullableCurrentLimits1(), DEFAULT_GROUP_ID);
         assertEquals(3, scalings.length);
         assertEquals(1., scalings[0], 0.001); // PATL
         assertEquals(1., scalings[1], 0.001); // TATL 1200s
@@ -341,11 +368,11 @@ class LfNetworkTest extends AbstractSerDeTest {
                 new LimitScalingManager.TerminalLimitScaling(Range.of(0., Double.MAX_VALUE), true, null, 0.5);
         LimitScalingManager limitScalingManager1 = new LimitScalingManager();
         limitScalingManager1.addTerminalLimitScaling(terminalLimitScaling1);
-        scalings = lfBranch.getLimitScalings(TwoSides.ONE, limitScalingManager1, branch.getNullableActivePowerLimits1());
+        scalings = lfBranch.getLimitScalings(TwoSides.ONE, limitScalingManager1, branch.getNullableActivePowerLimits1(), DEFAULT_GROUP_ID);
         assertEquals(0, scalings.length);
 
         // No scalings because there's no limits
-        scalings = lfBranch.getLimitScalings(TwoSides.ONE, limitScalingManager1, null);
+        scalings = lfBranch.getLimitScalings(TwoSides.ONE, limitScalingManager1, null, DEFAULT_GROUP_ID);
         assertEquals(0, scalings.length);
     }
 
@@ -372,10 +399,10 @@ class LfNetworkTest extends AbstractSerDeTest {
 
         LfBranch lfBranch = lfNetworks.get(0).getBranchById("NHV1_NHV2_1");
         Branch<?> branch = network.getBranch("NHV1_NHV2_1");
-        double[] scalings = lfBranch.getLimitScalings(TwoSides.ONE, limitScalingManager, branch.getNullableCurrentLimits1());
+        double[] scalings = lfBranch.getLimitScalings(TwoSides.ONE, limitScalingManager, branch.getNullableCurrentLimits1(), DEFAULT_GROUP_ID);
         assertEquals(1, scalings.length);
         assertEquals(0.5, scalings[0], 0.001); // PATL
-        scalings = lfBranch.getLimitScalings(TwoSides.TWO, limitScalingManager, branch.getNullableCurrentLimits2());
+        scalings = lfBranch.getLimitScalings(TwoSides.TWO, limitScalingManager, branch.getNullableCurrentLimits2(), DEFAULT_GROUP_ID);
         assertEquals(4, scalings.length);
         assertEquals(0.5, scalings[0], 0.001); // PATL
         assertEquals(0.8, scalings[1], 0.001); // TATL 600s
@@ -388,7 +415,7 @@ class LfNetworkTest extends AbstractSerDeTest {
         limitScalingManager.addTerminalLimitScaling(terminalLimitScaling4);
         limitScalingManager.addTerminalLimitScaling(terminalLimitScaling2);
         limitScalingManager.addTerminalLimitScaling(terminalLimitScaling3);
-        scalings = lfBranch.getLimitScalings(TwoSides.TWO, limitScalingManager, branch.getNullableCurrentLimits2());
+        scalings = lfBranch.getLimitScalings(TwoSides.TWO, limitScalingManager, branch.getNullableCurrentLimits2(), DEFAULT_GROUP_ID);
         assertEquals(4, scalings.length);
         assertEquals(0.5, scalings[0], 0.001); // PATL
         assertEquals(0.8, scalings[1], 0.001); // TATL 600s
