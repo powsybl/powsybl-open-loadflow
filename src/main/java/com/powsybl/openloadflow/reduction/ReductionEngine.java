@@ -17,7 +17,10 @@ import com.powsybl.openloadflow.network.impl.LfTieLineBranch;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -53,6 +56,9 @@ public final class ReductionEngine {
 
         // Init list of reduction changes
         // Retrieve now the list of voltage levels and substations to remove as the following operations may invalidate buses
+        Map<LfBus, String> boundaryBusToVoltageLevel = zones.getBoundaryBuses().stream()
+            .collect(Collectors.toMap(Function.identity(), LfBus::getVoltageLevelId));
+
         List<VoltageLevel> voltageLevelsToRemove = Stream.concat(zones.getBoundaryBuses().stream(), zones.getExternalBuses().stream())
             .map(b -> zones.getNetwork().getVoltageLevel(b.getVoltageLevelId()))
             .distinct()
@@ -65,7 +71,7 @@ public final class ReductionEngine {
 
         // Create new voltage levels for boundary buses
         for (LfBus boundaryBus : zones.getBoundaryBuses()) {
-            String newVlId = boundaryBus.getVoltageLevelId() + suffix;
+            String newVlId = boundaryBusToVoltageLevel.get(boundaryBus) + suffix;
             VoltageLevel newVl = zones.getNetwork().getVoltageLevel(newVlId);
             if (newVl == null) {
                 Substation boundarySubstation = zones.getNetwork().getVoltageLevel(boundaryBus.getVoltageLevelId()).getNullableSubstation();
