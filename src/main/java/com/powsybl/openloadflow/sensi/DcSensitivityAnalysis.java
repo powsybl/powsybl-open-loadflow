@@ -113,6 +113,8 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
         }
         actions.stream().filter(LfGeneratorAction.class::isInstance).map(action -> ((LfGeneratorAction) action).getGenerator().getBus()).filter(Objects::nonNull).forEach(busesToSave::add);
         actions.stream().filter(LfLoadAction.class::isInstance).map(action -> ((LfLoadAction) action).getLfLoad().getBus()).filter(Objects::nonNull).forEach(busesToSave::add);
+        actions.stream().filter(LfHvdcAction.class::isInstance).map(action -> ((LfHvdcAction) action).getLfHvdc()).filter(Objects::nonNull)
+                .flatMap(hvdc -> Stream.of(hvdc.getBus1(), hvdc.getBus2())).filter(Objects::nonNull).forEach(busesToSave::add);
         List<BusState> busStates = busesToSave.isEmpty() ? Collections.emptyList() : ElementState.save(busesToSave, BusState::save);
 
         double[] dx = WoodburyEngine.runDcLoadFlowWithModifiedTargetVector(loadFlowContext, disabledNetwork, actions, reportNode);
@@ -336,7 +338,7 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
             // PST, generator or load actions, we must recompute load flows
             boolean hasPstActions = actions.stream().anyMatch(AbstractLfTapChangerAction.class::isInstance);
             boolean hasGeneratorActions = actions.stream().anyMatch(LfGeneratorAction.class::isInstance);
-            boolean hasLoadActions = actions.stream().anyMatch(LfLoadAction.class::isInstance);
+            boolean hasLoadActions = actions.stream().anyMatch(action -> action instanceof LfLoadAction || action instanceof LfHvdcAction);
             if (!disabledBuses.isEmpty() || !lostPhaseControllers.isEmpty() || !lostHvdcs.isEmpty() || hasPstActions || hasGeneratorActions || hasLoadActions) {
                 newFlowStates = calculateFlowStates(loadFlowContext, participatingElements, disabledNetwork, actions, reportNode);
             }
@@ -459,7 +461,7 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
                 if (!branchAction.getDisabledBranches().isEmpty()) {
                     disableBranchIds.addAll(branchAction.getDisabledBranches().stream().map(LfBranch::getId).toList());
                 }
-            } else if (!(action instanceof AbstractLfTapChangerAction<?>) && !(action instanceof LfGeneratorAction) && !(action instanceof LfLoadAction)) {
+            } else if (!(action instanceof AbstractLfTapChangerAction<?>) && !(action instanceof LfGeneratorAction) && !(action instanceof LfLoadAction) && !(action instanceof LfHvdcAction)) {
                 throw new PowsyblException("Unexpected action type: " + action.getClass().getSimpleName());
             }
         }

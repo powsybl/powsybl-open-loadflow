@@ -163,8 +163,11 @@ public class OpenSensitivityAnalysisProvider implements SensitivityAnalysisProvi
         OpenSensitivityAnalysisParameters sensitivityAnalysisParametersExt =
                 OpenSensitivityAnalysisParameters.getOrDefault(sensitivityAnalysisParameters);
 
-        // we have a limited number of actions supported by Woodbury engine
-        Actions.checkWoodburySupported(network, actions);
+        // in DC, we have a limited number of actions supported by Woodbury engine (in AC, the actions are applied on
+        // the network before running a load flow: all the actions supported by the load flow are)
+        if (loadFlowParameters.isDc()) {
+            Actions.checkDcSensitivitySupported(network, actions);
+        }
 
         // check actions validity
         Actions.checkValidity(network, actions);

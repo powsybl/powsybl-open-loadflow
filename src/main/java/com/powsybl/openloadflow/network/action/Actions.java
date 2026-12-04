@@ -43,6 +43,14 @@ public final class Actions {
                 });
     }
 
+    /**
+     * Actions supported by the DC sensitivity analysis: the ones of the Woodbury engine, and the HVDC actions changing
+     * an active power set point (they are injection changes, as generator actions).
+     */
+    public static void checkDcSensitivitySupported(Network network, List<Action> actions) {
+        checkWoodburySupported(network, actions.stream().filter(action -> !(action instanceof HvdcAction)).toList());
+    }
+
     public static void checkValidity(Network network, List<Action> actions) {
         for (Action action : actions) {
             switch (action.getType()) {

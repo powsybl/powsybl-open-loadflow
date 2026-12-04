@@ -22,6 +22,7 @@ import com.powsybl.openloadflow.network.action.AbstractLfBranchAction;
 import com.powsybl.openloadflow.network.action.AbstractLfTapChangerAction;
 import com.powsybl.openloadflow.network.action.LfAction;
 import com.powsybl.openloadflow.network.action.LfGeneratorAction;
+import com.powsybl.openloadflow.network.action.LfHvdcAction;
 import com.powsybl.openloadflow.network.action.LfLoadAction;
 
 import java.util.*;
@@ -108,6 +109,15 @@ public class WoodburyEngine {
                 .forEach(action -> action.apply(loadFlowContext.getNetwork(), null, networkParameters));
         lfActions.stream().filter(LfLoadAction.class::isInstance).map(LfLoadAction.class::cast)
                 .forEach(action -> action.apply(loadFlowContext.getNetwork(), null, networkParameters));
+        // an HVDC action changing the active power set point of a line which is not operated in AC emulation changes
+        // the injections of its converter stations
+        lfActions.stream().filter(LfHvdcAction.class::isInstance).map(LfHvdcAction.class::cast)
+                .forEach(action -> {
+                    if (action.disablesAcEmulation()) {
+                        throw new PowsyblException("Hvdc action " + action.getId() + ": disabling AC emulation is not supported in DC");
+                    }
+                    action.apply(loadFlowContext.getNetwork(), null, networkParameters);
+                });
 
         if (parameters.isDistributedSlack()) {
             distributeSlack(loadFlowContext.getNetwork(), remainingBuses, parameters.getBalanceType(), parameters.getNetworkParameters().isUseActiveLimits());

@@ -8,6 +8,7 @@
 package com.powsybl.openloadflow.dc.fastdc;
 
 import com.powsybl.action.GeneratorAction;
+import com.powsybl.action.HvdcAction;
 import com.powsybl.action.LoadAction;
 import com.powsybl.action.PhaseTapChangerTapPositionAction;
 import com.powsybl.action.SwitchAction;
@@ -190,6 +191,7 @@ public interface ComputedElement {
             }
             case GeneratorAction.NAME -> { /* generator actions modify the target vector, they produce no Woodbury elements */ }
             case LoadAction.NAME -> { /* load actions modify the target vector, they produce no Woodbury elements */ }
+            case HvdcAction.NAME -> { /* HVDC set point actions modify the target vector, they produce no Woodbury elements */ }
             default -> throw new IllegalStateException("Only tap position change and branch enabling/disabling are supported in WoodburyDcSecurityAnalysis");
         }
         if (elements.isEmpty()) {

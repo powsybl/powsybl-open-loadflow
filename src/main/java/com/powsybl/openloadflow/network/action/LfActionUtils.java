@@ -43,7 +43,7 @@ public final class LfActionUtils {
             case LoadAction.NAME ->
                 new LfLoadAction((LoadAction) action, network, lfNetwork);
             case GeneratorAction.NAME -> new LfGeneratorAction((GeneratorAction) action, lfNetwork);
-            case HvdcAction.NAME -> new LfHvdcAction((HvdcAction) action, lfNetwork);
+            case HvdcAction.NAME -> new LfHvdcAction((HvdcAction) action, network, lfNetwork);
             case ShuntCompensatorPositionAction.NAME ->
                 new LfShuntCompensatorPositionAction((ShuntCompensatorPositionAction) action, lfNetwork);
             case AreaInterchangeTargetAction.NAME ->
