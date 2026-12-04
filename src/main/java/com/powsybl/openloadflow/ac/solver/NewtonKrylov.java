@@ -7,8 +7,12 @@
  */
 package com.powsybl.openloadflow.ac.solver;
 
+import com.powsybl.commons.PowsyblException;
 import com.powsybl.commons.report.ReportNode;
+import com.powsybl.math.matrix.DenseMatrix;
+import com.powsybl.math.matrix.Matrix;
 import com.powsybl.math.matrix.SparseMatrix;
+import com.powsybl.math.matrix.SparseMatrixFactory;
 import com.powsybl.math.solver.Kinsol;
 import com.powsybl.math.solver.KinsolParameters;
 import com.powsybl.math.solver.KinsolResult;
@@ -23,6 +27,7 @@ import com.powsybl.openloadflow.equations.TargetVector;
 import com.powsybl.openloadflow.network.LfNetwork;
 import com.powsybl.openloadflow.network.util.VoltageInitializer;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Objects;
 
@@ -63,7 +68,11 @@ public class NewtonKrylov extends AbstractAcSolver {
                 .setMaxIters(parameters.getMaxIterations())
                 .setLineSearch(parameters.isLineSearch());
         j.checkSquare();
-        Kinsol kinsol = new Kinsol((SparseMatrix) j.getMatrix(), (x, f) -> {
+        // KINSOL reads the arrays of a sparse matrix and solves with its own linear solver: a Jacobian of another
+        // matrix factory (e.g. the dense LU) is converted, and its values copied at each update
+        Matrix matrix = j.getMatrix();
+        SparseMatrix sparse = matrix instanceof SparseMatrix s ? s : toSparsePattern(matrix);
+        Kinsol kinsol = new Kinsol(sparse, (x, f) -> {
             equationSystem.getStateVector().set(x);
             equationVector.minus(targetVector);
             System.arraycopy(equationVector.getArray(), 0, f, 0, equationVector.getArray().length);
@@ -71,6 +80,9 @@ public class NewtonKrylov extends AbstractAcSolver {
             // force jacobian values update because on C side we directly get access to internal data structure which
             // does not update with last state vector
             NewtonKrylov.this.j.forceUpdate();
+            if (sparse != matrix) {
+                copyValues(matrix.toSparse(), sparse);
+            }
         });
         KinsolResult result = kinsol.solveTransposed(equationSystem.getStateVector().get(), kinsolParameters);
 
@@ -81,5 +93,70 @@ public class NewtonKrylov extends AbstractAcSolver {
         // This solver does not support AC-DC networks. Thus, the LfNetwork contains only one synchronous component
         int numSc = network.getSynchronousNetworks().getFirst().getNumSC();
         return new AcSolverResult(getStatus(result.getStatus()), (int) result.getIterations(), Collections.singletonMap(numSc, 0.));
+    }
+
+    /**
+     * Sparse copy of a Jacobian whose pattern holds all its later non-zeros: a dense matrix has no structure (its
+     * conversion drops the values that are zero now, e.g. derivatives of lossless branches at a flat start), so all its
+     * entries are kept (the dense LU is meant for small networks: tests); the other matrices keep their stored entries.
+     */
+    static SparseMatrix toSparsePattern(Matrix matrix) {
+        if (matrix instanceof DenseMatrix dense) {
+            int rowCount = dense.getRowCount();
+            int columnCount = dense.getColumnCount();
+            SparseMatrix sparse = new SparseMatrixFactory().create(rowCount, columnCount, rowCount * columnCount);
+            for (int j = 0; j < columnCount; j++) {
+                for (int i = 0; i < rowCount; i++) {
+                    sparse.set(i, j, dense.get(i, j));
+                }
+            }
+            return sparse;
+        }
+        return matrix.toSparse();
+    }
+
+    /**
+     * Copies the non-zeros of a converted Jacobian into the sparse matrix given to KINSOL, the other entries of its
+     * pattern being zero.
+     *
+     * @throws PowsyblException if a non-zero is outside the pattern of the target
+     */
+    static void copyValues(SparseMatrix source, SparseMatrix target) {
+        int[] targetStart = target.getColumnStart();
+        int[] targetRows = target.getRowIndices();
+        double[] targetValues = target.getValues();
+        int[] position = new int[target.getRowCount()];
+        Arrays.fill(position, -1);
+        for (int j = 0; j < target.getColumnCount(); j++) {
+            int start = targetStart[j];
+            int end = columnEnd(targetStart, j);
+            for (int p = start; p < end; p++) {
+                position[targetRows[p]] = p;
+                targetValues[p] = 0;
+            }
+            source.iterateNonZeroValueOfColumn(j, (i, column, value) -> {
+                int p = position[i];
+                if (p < 0) {
+                    throw new PowsyblException("Non-zero of the Jacobian matrix outside the pattern given to the Newton-Krylov solver");
+                }
+                targetValues[p] += value;
+            });
+            for (int p = start; p < end; p++) {
+                position[targetRows[p]] = -1;
+            }
+        }
+    }
+
+    /** End of the entries of column j of a sparse matrix (empty columns have a start of -1). */
+    private static int columnEnd(int[] columnStart, int j) {
+        if (columnStart[j] < 0) {
+            return -1;
+        }
+        for (int k = j + 1; k < columnStart.length; k++) {
+            if (columnStart[k] >= 0) {
+                return columnStart[k];
+            }
+        }
+        return columnStart[j];
     }
 }
