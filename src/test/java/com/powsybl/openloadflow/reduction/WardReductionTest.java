@@ -31,16 +31,15 @@ class WardReductionTest {
 
     @Test
     void testWardReductionWith4BusNetwork() {
-        testWardReduction(create4BusNetwork(), "GEN1", Set.of("VL1"), Set.of("VL2", "VL3"), Set.of("VL2", "VL3", "VL4"));
+        testWardReduction(create4BusNetwork(), "GEN1", Set.of("VL1"), Set.of("VL2_0", "VL3_0"));
     }
 
     @Test
     void testWardReductionWithIEEE118() {
-        testWardReduction(IeeeCdfNetworkFactory.create118(), "B69-G", getIEEE118InternalVlIds(), getIEEE118BoundaryVlIds(),
-            Stream.concat(getIEEE118BoundaryVlIds().stream(), getIEEE118ExternalVlIds().stream()).collect(Collectors.toSet()));
+        testWardReduction(IeeeCdfNetworkFactory.create118(), "B69-G", getIEEE118InternalVlIds(), getIEEE118BoundaryBuses());
     }
 
-    private void testWardReduction(Network network, String refGenId, Set<String> internalVlIds, Set<String> boundaryVlIds, Set<String> externalVlIds) {
+    private void testWardReduction(Network network, String refGenId, Set<String> internalVlIds, Set<String> boundaryBuses) {
         // Run a load flow before reduction and read the bus state values on internal and boundary buses
         LoadFlow.Runner loadFlowRunner = LoadFlow.find();
         LoadFlowParameters loadFlowParameters = new LoadFlowParameters();
@@ -48,9 +47,10 @@ class WardReductionTest {
         parametersExt.setReferenceBusSelectionMode(ReferenceBusSelectionMode.GENERATOR_REFERENCE_PRIORITY);
         ReferencePriority.set(network.getGenerator(refGenId), 1);
         loadFlowRunner.run(network, loadFlowParameters);
-        List<BusSV> busesSVBeforeReduction = getBusesStateValues(network, internalVlIds, boundaryVlIds);
+        List<BusSV> busesSVBeforeReduction = getBusesStateValues(network, internalVlIds, boundaryBuses, true);
 
         // Reduce the network
+        Set<String> externalVlIds = network.getVoltageLevelStream().map(VoltageLevel::getId).filter(id -> !internalVlIds.contains(id)).collect(Collectors.toSet());
         WardReductionParameters wardParameters = new WardReductionParameters()
             .setInternalVoltageLevelIds(internalVlIds)
             .setLoadFlowParameters(loadFlowParameters);
@@ -59,28 +59,45 @@ class WardReductionTest {
 
         // Run a load flow after reduction and read the bus state values on internal and boundary buses
         loadFlowRunner.run(network, loadFlowParameters);
-        List<BusSV> busesSVAfterReduction = getBusesStateValues(network, internalVlIds, boundaryVlIds);
+        List<BusSV> busesSVAfterReduction = getBusesStateValues(network, internalVlIds, boundaryBuses, false);
 
         // Compare the bus state values before and after reduction
         assertEquals(busesSVBeforeReduction.size(), busesSVAfterReduction.size());
         for (int i = 0; i < busesSVAfterReduction.size(); i++) {
             BusSV busBefore = busesSVBeforeReduction.get(i);
             BusSV busAfter = busesSVAfterReduction.get(i);
-            assertEquals(busBefore.id, busAfter.id.replace("-equivalent", ""));
+            assertEquals(busBefore.id, busAfter.id);
             assertEquals(busBefore.v, busAfter.v, 1e-3);
             assertEquals(busBefore.angle, busAfter.angle, 1e-3);
         }
     }
 
-    private List<BusSV> getBusesStateValues(Network network, Set<String> internalVlIds, Set<String> boundaryVLIds) {
-        // Return a list of bus state values for internal and boundary buses
-        return network.getVoltageLevelStream()
-            .filter(vl -> internalVlIds.contains(vl.getId())
-                || boundaryVLIds.contains(vl.getId().replace("-equivalent", "")))
-            .flatMap(vl -> vl.getBusView().getBusStream())
+    private List<BusSV> getBusesStateValues(Network network, Set<String> internalVlIds, Set<String> boundaryBuses, boolean checkBusView) {
+        // Internal buses
+        List<BusSV> internalBusesSV = network.getBusView().getBusStream()
+            .filter(bus -> internalVlIds.contains(bus.getVoltageLevel().getId()))
             .sorted(Comparator.comparing(Bus::getId))
             .map(bus -> new BusSV(bus.getId(), bus.getV(), bus.getAngle()))
             .toList();
+
+        List<BusSV> boundaryBusesSV;
+        if (checkBusView) {
+            // Boundary buses before the reduction
+            boundaryBusesSV = network.getBusView().getBusStream()
+                .filter(bus -> boundaryBuses.contains(bus.getId()))
+                .sorted(Comparator.comparing(Bus::getId))
+                .map(bus -> new BusSV(bus.getId(), bus.getV(), bus.getAngle()))
+                .toList();
+        } else {
+            // Boundary buses after the reduction
+            boundaryBusesSV = network.getBusBreakerView().getBusStream()
+                .filter(bus -> boundaryBuses.contains(bus.getId().replace("-equivalent", "")))
+                .sorted(Comparator.comparing(Bus::getId))
+                .map(bus -> new BusSV(bus.getId().replace("-equivalent", ""), bus.getV(), bus.getAngle()))
+                .toList();
+        }
+
+        return Stream.concat(internalBusesSV.stream(), boundaryBusesSV.stream()).toList();
     }
 
     private record BusSV(String id, double v, double angle) {
