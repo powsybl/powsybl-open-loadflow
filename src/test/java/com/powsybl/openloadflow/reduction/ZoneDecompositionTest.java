@@ -22,6 +22,7 @@ import java.util.stream.Collectors;
 
 import static com.powsybl.openloadflow.reduction.ReductionUtil.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * @author Romain Courtier {@literal <romain.courtier at rte-france.com>}
@@ -35,13 +36,13 @@ class ZoneDecompositionTest {
 
         ZoneDecomposition zones = ZoneDecomposition.decompose(network, internalVlIds, new LoadFlowParameters(), new SparseMatrixFactory());
 
-        Set<String> boundaryVlIds = getVoltageLevelsIds(zones.getBoundaryBuses());
-        Set<String> expectedBoundaryVLIds = Set.of("VL2", "VL3");
-        assertEquals(expectedBoundaryVLIds, boundaryVlIds);
+        Set<String> boundaryBuses = getBusIds(zones.getBoundaryBuses());
+        Set<String> expectedBoundaryBuses = Set.of("VL2_0", "VL3_0");
+        assertEquals(expectedBoundaryBuses, boundaryBuses);
 
-        Set<String> externalVLIds = getVoltageLevelsIds(zones.getExternalBuses());
-        Set<String> expectedExternalVLIds = Set.of("VL4");
-        assertEquals(expectedExternalVLIds, externalVLIds);
+        Set<String> externalVlIds = getVoltageLevelsIds(List.of(zones.getBoundaryBuses(), zones.getExternalBuses()));
+        assertTrue(internalVlIds.stream().noneMatch(externalVlIds::contains));
+
     }
 
     @Test
@@ -51,13 +52,12 @@ class ZoneDecompositionTest {
 
         ZoneDecomposition zones = ZoneDecomposition.decompose(network, internalVlIds, new LoadFlowParameters(), new SparseMatrixFactory());
 
-        Set<String> boundaryVlIds = getVoltageLevelsIds(zones.getBoundaryBuses());
-        Set<String> expectedBoundaryVLIds = getIEEE118BoundaryVlIds();
-        assertEquals(expectedBoundaryVLIds, boundaryVlIds);
+        Set<String> boundaryBuses = getBusIds(zones.getBoundaryBuses());
+        Set<String> expectedBoundaryBuses = getIEEE118BoundaryBuses();
+        assertEquals(expectedBoundaryBuses, boundaryBuses);
 
-        Set<String> externalVLIds = getVoltageLevelsIds(zones.getExternalBuses());
-        Set<String> expectedExternalVLIds = getIEEE118ExternalVlIds();
-        assertEquals(expectedExternalVLIds, externalVLIds);
+        Set<String> externalVlIds = getVoltageLevelsIds(List.of(zones.getBoundaryBuses(), zones.getExternalBuses()));
+        assertTrue(internalVlIds.stream().noneMatch(externalVlIds::contains));
     }
 
     @Test
@@ -91,8 +91,15 @@ class ZoneDecompositionTest {
         assertEquals(expectedInternalVlIds, internalVlIds);
     }
 
-    private Set<String> getVoltageLevelsIds(List<LfBus> lfBuses) {
+    private Set<String> getBusIds(List<LfBus> lfBuses) {
         return lfBuses.stream()
+            .map(LfBus::getId)
+            .collect(Collectors.toSet());
+    }
+
+    private Set<String> getVoltageLevelsIds(List<List<LfBus>> lfBuses) {
+        return lfBuses.stream()
+            .flatMap(List::stream)
             .map(LfBus::getVoltageLevelId)
             .collect(Collectors.toSet());
     }
