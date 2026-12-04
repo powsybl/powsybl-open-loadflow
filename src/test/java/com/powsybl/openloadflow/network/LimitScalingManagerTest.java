@@ -25,6 +25,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -68,8 +69,13 @@ class LimitScalingManagerTest {
                                               boolean expectedIsPermanent, Range<Integer> expectedAcceptableDuration,
                                               LimitScalingManager.TerminalLimitScaling actual) {
         assertEquals(expectedScaling, actual.scaling(), 0.001);
-        assertEquals(expectedNominalV.getMinimum(), actual.nominalV().getMinimum(), 0.001);
-        assertEquals(expectedNominalV.getMaximum(), actual.nominalV().getMaximum(), 0.001);
+        if (expectedNominalV.getMaximum() == Double.MAX_VALUE) {
+            assertNull(actual.networkElementCriterion());
+        } else {
+            Range<Double> nominalV = ((IdentifiableCriterion) actual.networkElementCriterion()).getNominalVoltageCriterion().getVoltageInterval().asRange();
+            assertEquals(expectedNominalV.getMinimum(), nominalV.getMinimum(), 0.001);
+            assertEquals(expectedNominalV.getMaximum(), nominalV.getMaximum(), 0.001);
+        }
         assertEquals(expectedIsPermanent, actual.isPermanent());
         if (expectedAcceptableDuration == null) {
             assertNull(actual.acceptableDuration());
@@ -176,7 +182,7 @@ class LimitScalingManagerTest {
     }
 
     @Test
-    void unsupportedNetworkElementCriteriaTest() {
+    void networkElementCriteriaTest() {
         IdentifiableCriterion identifiableCriterion = new IdentifiableCriterion(new AtLeastOneNominalVoltageCriterion(VoltageInterval.between(380., 410., true, true)));
         LineCriterion lineCriterion = new LineCriterion(null, new TwoNominalVoltageCriterion(
                 VoltageInterval.between(40., 100., true, true),
@@ -207,9 +213,13 @@ class LimitScalingManagerTest {
                 threeWindingsTransformerCriterionScaling, tieLineCriterionScaling,
                 twoWindingsTransformerCriterionScaling,
                 scalingWithALineCriterion));
-        assertTrue(limitScalingManager.isEmpty());
+        assertFalse(limitScalingManager.isEmpty());
+        // one terminal limit scaling by network element criterion
         List<LimitScalingManager.TerminalLimitScaling> terminalLimitScalings = limitScalingManager.getTerminalLimitScalings();
-        assertEquals(0, terminalLimitScalings.size());
+        assertEquals(8, terminalLimitScalings.size());
+        assertSame(lineCriterion, terminalLimitScalings.get(0).networkElementCriterion());
+        assertSame(identifiableCriterion, terminalLimitScalings.get(6).networkElementCriterion());
+        assertSame(lineCriterion, terminalLimitScalings.get(7).networkElementCriterion());
     }
 
     @Test

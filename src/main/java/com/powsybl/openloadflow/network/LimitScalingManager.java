@@ -8,25 +8,24 @@
 package com.powsybl.openloadflow.network;
 
 import com.powsybl.contingency.ContingencyContextType;
-import com.powsybl.iidm.criteria.AtLeastOneNominalVoltageCriterion;
-import com.powsybl.iidm.criteria.IdentifiableCriterion;
-import com.powsybl.iidm.criteria.VoltageInterval;
+import com.powsybl.iidm.criteria.NetworkElementCriterion;
+import com.powsybl.iidm.criteria.NetworkElementVisitor;
 import com.powsybl.iidm.criteria.duration.AllTemporaryDurationCriterion;
 import com.powsybl.iidm.criteria.duration.EqualityTemporaryDurationCriterion;
 import com.powsybl.iidm.criteria.duration.IntervalTemporaryDurationCriterion;
 import com.powsybl.iidm.criteria.duration.LimitDurationCriterion;
+import com.powsybl.iidm.criteria.translation.NetworkElement;
 import com.powsybl.iidm.network.LimitType;
+import com.powsybl.iidm.network.ThreeSides;
 import com.powsybl.security.limitscaling.LimitScaling;
-import org.apache.commons.lang3.DoubleRange;
 import org.apache.commons.lang3.Range;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
-import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
-import java.util.function.Predicate;
 
 /**
  *
@@ -37,18 +36,24 @@ public class LimitScalingManager {
     private static final Logger LOGGER = LoggerFactory.getLogger(LimitScalingManager.class);
 
     /**
+     * @param networkElementCriterion criterion that a network element side must respect for the scaling to apply, can be null (applies to all)
      * @param acceptableDuration can be null
      * @param operationalLimitsGroupIds ids of the operational limits groups the scaling applies to, all groups if empty
      */
-    public record TerminalLimitScaling(Range<Double> nominalV, boolean isPermanent, Range<Integer> acceptableDuration,
+    public record TerminalLimitScaling(NetworkElementCriterion networkElementCriterion, boolean isPermanent, Range<Integer> acceptableDuration,
                                          double scaling, List<String> operationalLimitsGroupIds) {
 
-        public TerminalLimitScaling(Range<Double> nominalV, boolean isPermanent, Range<Integer> acceptableDuration, double scaling) {
-            this(nominalV, isPermanent, acceptableDuration, scaling, List.of());
+        public TerminalLimitScaling(NetworkElementCriterion networkElementCriterion, boolean isPermanent, Range<Integer> acceptableDuration, double scaling) {
+            this(networkElementCriterion, isPermanent, acceptableDuration, scaling, List.of());
         }
 
         public boolean appliesTo(String operationalLimitsGroupId) {
             return operationalLimitsGroupIds.isEmpty() || operationalLimitsGroupIds.contains(operationalLimitsGroupId);
+        }
+
+        public boolean appliesTo(NetworkElement networkElement, ThreeSides side) {
+            return networkElementCriterion == null
+                    || networkElementCriterion.accept(new NetworkElementVisitor(networkElement, side));
         }
     }
 
@@ -89,19 +94,14 @@ public class LimitScalingManager {
                         }
                     }
                 }
-                // Compute the nominal voltage ranges. When no network element criteria is present,
-                // the scaling applies to all network elements.
-                Collection<DoubleRange> nominalVoltageRanges = limitScaling.getNetworkElementCriteria().isEmpty() ?
-                        List.of(DoubleRange.of(0, Double.MAX_VALUE)) :
-                        limitScaling.getNetworkElementCriteria().stream().map(IdentifiableCriterion.class::cast)
-                                .map(IdentifiableCriterion::getNominalVoltageCriterion)
-                                .map(AtLeastOneNominalVoltageCriterion::getVoltageInterval)
-                                .map(VoltageInterval::asRange)
-                                .distinct()
-                                .toList();
+                // Compute the criteria on network elements. When no network element criterion is present,
+                // the scaling applies to all network elements. Several criteria are alternatives.
+                List<NetworkElementCriterion> criteria = limitScaling.getNetworkElementCriteria().isEmpty() ?
+                        Collections.singletonList(null) :
+                        limitScaling.getNetworkElementCriteria();
 
-                for (DoubleRange nominalVoltageRange : nominalVoltageRanges) {
-                    limitScalingManager.addTerminalLimitScaling(new TerminalLimitScaling(nominalVoltageRange, permanent, acceptableDurationRange, limitScaling.getValue(),
+                for (NetworkElementCriterion criterion : criteria) {
+                    limitScalingManager.addTerminalLimitScaling(new TerminalLimitScaling(criterion, permanent, acceptableDurationRange, limitScaling.getValue(),
                             List.copyOf(limitScaling.getOperationalLimitsGroupIdsSelection())));
                 }
             }
@@ -138,10 +138,6 @@ public class LimitScalingManager {
         if (limitScaling.getLimitType() != LimitType.CURRENT) {
             // Note: a list of limit types could be a good feature?
             LOGGER.warn("Only limit scalings for current limits are yet supported.");
-            return false;
-        }
-        if (limitScaling.getNetworkElementCriteria().stream().anyMatch(Predicate.not(IdentifiableCriterion.class::isInstance))) {
-            LOGGER.warn("Only no network element criterion or identifiable criteria are yet supported.");
             return false;
         }
         if (limitScaling.getDurationCriteria().size() > 2) {

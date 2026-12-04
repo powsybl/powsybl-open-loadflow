@@ -193,7 +193,7 @@ public final class LfLegBranch extends AbstractImpedantLfBranch {
     @Override
     public double[] getLimitScalings(TwoSides side, LimitScalingManager limitScalingManager, LoadingLimits limits, String operationalLimitsGroupId) {
         // The limits of a leg are on its own terminal, side 1 of this branch; side 2 is the star bus.
-        return createLimitScalings(limitScalingManager, limits, operationalLimitsGroupId, getLeg().getTerminal().getVoltageLevel().getNominalV());
+        return createLimitScalings(limitScalingManager, limits, operationalLimitsGroupId, getTwt(), getLeg().getSide());
     }
 
     @Override

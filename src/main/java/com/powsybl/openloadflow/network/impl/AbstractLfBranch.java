@@ -7,6 +7,8 @@
  */
 package com.powsybl.openloadflow.network.impl;
 
+import com.powsybl.iidm.criteria.translation.DefaultNetworkElementAdapter;
+import com.powsybl.iidm.criteria.translation.NetworkElement;
 import com.powsybl.iidm.network.*;
 import com.powsybl.openloadflow.network.*;
 import com.powsybl.openloadflow.util.Evaluable;
@@ -177,7 +179,8 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
      * </ul></p>
      * <p>This method may return an empty list when no scaling apply.</p>
      */
-    protected static double[] createLimitScalings(LimitScalingManager limitScalingManager, LoadingLimits limits, String operationalLimitsGroupId, double nominalV) {
+    protected static double[] createLimitScalings(LimitScalingManager limitScalingManager, LoadingLimits limits, String operationalLimitsGroupId,
+                                                  Identifiable<?> identifiable, ThreeSides side) {
         if (limits == null) {
             return new double[] {};
         }
@@ -190,8 +193,9 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
         // Initialize the array of the scalings with 1s
         double[] limitScalings = new double[limits.getTemporaryLimits().size() + 1];
         Arrays.fill(limitScalings, 1.);
+        NetworkElement networkElement = new DefaultNetworkElementAdapter(identifiable);
         for (LimitScalingManager.TerminalLimitScaling terminalLimitScaling : limitScalingManager.getTerminalLimitScalings()) {
-            if (terminalLimitScaling.nominalV().contains(nominalV) && terminalLimitScaling.appliesTo(operationalLimitsGroupId)) {
+            if (terminalLimitScaling.appliesTo(operationalLimitsGroupId) && terminalLimitScaling.appliesTo(networkElement, side)) {
                 if (terminalLimitScaling.isPermanent()) {
                     limitScalings[0] = terminalLimitScaling.scaling();
                 }

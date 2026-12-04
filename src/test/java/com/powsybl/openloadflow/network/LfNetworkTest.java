@@ -10,6 +10,10 @@ package com.powsybl.openloadflow.network;
 import com.powsybl.commons.PowsyblException;
 import com.powsybl.commons.test.AbstractSerDeTest;
 import com.powsybl.commons.test.ComparisonUtils;
+import com.powsybl.iidm.criteria.AtLeastOneNominalVoltageCriterion;
+import com.powsybl.iidm.criteria.IdentifiableCriterion;
+import com.powsybl.iidm.criteria.NetworkElementCriterion;
+import com.powsybl.iidm.criteria.VoltageInterval;
 import com.powsybl.iidm.network.*;
 import com.powsybl.iidm.network.extensions.HvdcAngleDroopActivePowerControlAdder;
 import com.powsybl.iidm.network.test.BoundaryLineNetworkFactory;
@@ -44,6 +48,10 @@ import static org.junit.jupiter.api.Assertions.*;
 class LfNetworkTest extends AbstractSerDeTest {
 
     private static final String DEFAULT_GROUP_ID = "DEFAULT";
+
+    private static NetworkElementCriterion nominalVoltageCriterion(double min, double max) {
+        return new IdentifiableCriterion(new AtLeastOneNominalVoltageCriterion(VoltageInterval.between(min, max, true, true)));
+    }
 
     @Override
     @BeforeEach
@@ -275,11 +283,11 @@ class LfNetworkTest extends AbstractSerDeTest {
         // NHV1_NHV2_2 : side 1 PATL 1100, 1200 for 1200s then above 60s, side 2 PATL 500
         List<LfNetwork> lfNetworks = Networks.load(network, new FirstSlackBusSelector());
         LimitScalingManager.TerminalLimitScaling terminalLimitScaling1 =
-                new LimitScalingManager.TerminalLimitScaling(Range.of(300., 500.), true, null, 0.5);
+                new LimitScalingManager.TerminalLimitScaling(nominalVoltageCriterion(300., 500.), true, null, 0.5);
         LimitScalingManager.TerminalLimitScaling terminalLimitScaling2 =
-                new LimitScalingManager.TerminalLimitScaling(Range.of(300., 500.), false, Range.of(0, 60), 0.9);
+                new LimitScalingManager.TerminalLimitScaling(nominalVoltageCriterion(300., 500.), false, Range.of(0, 60), 0.9);
         LimitScalingManager.TerminalLimitScaling terminalLimitScaling3 =
-                new LimitScalingManager.TerminalLimitScaling(Range.of(300., 500.), false, Range.of(600, 1200), 0.8);
+                new LimitScalingManager.TerminalLimitScaling(nominalVoltageCriterion(300., 500.), false, Range.of(600, 1200), 0.8);
         LimitScalingManager limitScalingManager = new LimitScalingManager();
         limitScalingManager.addTerminalLimitScaling(terminalLimitScaling1);
         limitScalingManager.addTerminalLimitScaling(terminalLimitScaling2);
@@ -318,9 +326,9 @@ class LfNetworkTest extends AbstractSerDeTest {
 
         LimitScalingManager limitScalingManager = new LimitScalingManager();
         limitScalingManager.addTerminalLimitScaling(
-                new LimitScalingManager.TerminalLimitScaling(Range.of(300., 500.), true, null, 0.5, List.of("OTHER")));
+                new LimitScalingManager.TerminalLimitScaling(nominalVoltageCriterion(300., 500.), true, null, 0.5, List.of("OTHER")));
         limitScalingManager.addTerminalLimitScaling(
-                new LimitScalingManager.TerminalLimitScaling(Range.of(300., 500.), true, null, 0.7, List.of(DEFAULT_GROUP_ID, "ANOTHER")));
+                new LimitScalingManager.TerminalLimitScaling(nominalVoltageCriterion(300., 500.), true, null, 0.7, List.of(DEFAULT_GROUP_ID, "ANOTHER")));
 
         // scaling only applies to the groups it lists
         double[] scalings = lfBranch.getLimitScalings(TwoSides.ONE, limitScalingManager, branch.getNullableCurrentLimits1(), DEFAULT_GROUP_ID);
@@ -353,7 +361,7 @@ class LfNetworkTest extends AbstractSerDeTest {
 
         // No scaling applies because the line isn't within the nominal voltage range => all values equals to 1.
         LimitScalingManager.TerminalLimitScaling terminalLimitScaling0 =
-                new LimitScalingManager.TerminalLimitScaling(Range.of(100., 200.), true, null, 0.5);
+                new LimitScalingManager.TerminalLimitScaling(nominalVoltageCriterion(100., 200.), true, null, 0.5);
         LimitScalingManager limitScalingManager0 = new LimitScalingManager();
         limitScalingManager0.addTerminalLimitScaling(terminalLimitScaling0);
         scalings = lfBranch.getLimitScalings(TwoSides.ONE, limitScalingManager0, branch.getNullableCurrentLimits1(), DEFAULT_GROUP_ID);
@@ -365,7 +373,7 @@ class LfNetworkTest extends AbstractSerDeTest {
         // No scalings because only current limits are supported
         branch.getOrCreateSelectedOperationalLimitsGroup1().newActivePowerLimits().setPermanentLimit(100.).add();
         LimitScalingManager.TerminalLimitScaling terminalLimitScaling1 =
-                new LimitScalingManager.TerminalLimitScaling(Range.of(0., Double.MAX_VALUE), true, null, 0.5);
+                new LimitScalingManager.TerminalLimitScaling(null, true, null, 0.5);
         LimitScalingManager limitScalingManager1 = new LimitScalingManager();
         limitScalingManager1.addTerminalLimitScaling(terminalLimitScaling1);
         scalings = lfBranch.getLimitScalings(TwoSides.ONE, limitScalingManager1, branch.getNullableActivePowerLimits1(), DEFAULT_GROUP_ID);
@@ -383,14 +391,14 @@ class LfNetworkTest extends AbstractSerDeTest {
         // NHV1_NHV2_2 : side 1 PATL 1100, 1200 for 1200s then above 60s, side 2 PATL 500
         List<LfNetwork> lfNetworks = Networks.load(network, new FirstSlackBusSelector());
         LimitScalingManager.TerminalLimitScaling terminalLimitScaling1 =
-                new LimitScalingManager.TerminalLimitScaling(Range.of(300., 500.), true, null, 0.5);
+                new LimitScalingManager.TerminalLimitScaling(nominalVoltageCriterion(300., 500.), true, null, 0.5);
         LimitScalingManager.TerminalLimitScaling terminalLimitScaling2 =
-                new LimitScalingManager.TerminalLimitScaling(Range.of(300., 500.), false, Range.of(0, 60), 0.9);
+                new LimitScalingManager.TerminalLimitScaling(nominalVoltageCriterion(300., 500.), false, Range.of(0, 60), 0.9);
         LimitScalingManager.TerminalLimitScaling terminalLimitScaling3 =
-                new LimitScalingManager.TerminalLimitScaling(Range.of(300., 500.), false, Range.of(600, 1200), 0.8);
+                new LimitScalingManager.TerminalLimitScaling(nominalVoltageCriterion(300., 500.), false, Range.of(600, 1200), 0.8);
         // The following scaling overlaps `terminalLimitScaling2` for temporary limits which acceptable duration is in [0,30] seconds.
         LimitScalingManager.TerminalLimitScaling terminalLimitScaling4 =
-                new LimitScalingManager.TerminalLimitScaling(Range.of(300., 500.), false, Range.of(0, 30), 0.87);
+                new LimitScalingManager.TerminalLimitScaling(nominalVoltageCriterion(300., 500.), false, Range.of(0, 30), 0.87);
         LimitScalingManager limitScalingManager = new LimitScalingManager();
         limitScalingManager.addTerminalLimitScaling(terminalLimitScaling1);
         limitScalingManager.addTerminalLimitScaling(terminalLimitScaling2);

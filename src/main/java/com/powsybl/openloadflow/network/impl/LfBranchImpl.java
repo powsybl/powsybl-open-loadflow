@@ -292,7 +292,7 @@ public class LfBranchImpl extends AbstractImpedantLfBranch {
 
     @Override
     public double[] getLimitScalings(TwoSides side, LimitScalingManager limitScalingManager, LoadingLimits limits, String operationalLimitsGroupId) {
-        return createLimitScalings(limitScalingManager, limits, operationalLimitsGroupId, branchRef.get().getTerminal(side).getVoltageLevel().getNominalV());
+        return createLimitScalings(limitScalingManager, limits, operationalLimitsGroupId, branchRef.get(), side.toThreeSides());
     }
 
     @Override

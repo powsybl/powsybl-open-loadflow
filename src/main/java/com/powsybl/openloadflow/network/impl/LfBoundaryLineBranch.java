@@ -124,7 +124,7 @@ public class LfBoundaryLineBranch extends AbstractImpedantLfBranch {
 
     @Override
     public double[] getLimitScalings(TwoSides side, LimitScalingManager limitScalingManager, LoadingLimits limits, String operationalLimitsGroupId) {
-        return createLimitScalings(limitScalingManager, limits, operationalLimitsGroupId, getBoundaryLine().getTerminal().getVoltageLevel().getNominalV());
+        return createLimitScalings(limitScalingManager, limits, operationalLimitsGroupId, getBoundaryLine(), ThreeSides.ONE);
     }
 
     @Override

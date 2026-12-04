@@ -22,6 +22,7 @@ import com.powsybl.contingency.violations.*;
 import com.powsybl.ieeecdf.converter.IeeeCdfNetworkFactory;
 import com.powsybl.iidm.criteria.AtLeastOneNominalVoltageCriterion;
 import com.powsybl.iidm.criteria.IdentifiableCriterion;
+import com.powsybl.iidm.criteria.NetworkElementIdListCriterion;
 import com.powsybl.iidm.criteria.VoltageInterval;
 import com.powsybl.iidm.criteria.duration.AllTemporaryDurationCriterion;
 import com.powsybl.iidm.criteria.duration.EqualityTemporaryDurationCriterion;
@@ -3876,6 +3877,21 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
         violations = runSecurityAnalysis(network, List.of(), List.of(), List.of(limitScaling), new SecurityAnalysisParameters())
                 .getPreContingencyResult().getLimitViolationsResult().getLimitViolations();
         assertEquals(Set.of("DEFAULT"), operationalLimitsGroupIdsOf(violations, "L1"));
+    }
+
+    @Test
+    void testLimitScalingOnNetworkElementIdList() {
+        Network network = createNodeBreakerNetwork();
+        network.getLine("L1").getCurrentLimits1().ifPresent(limits -> limits.setPermanentLimit(10000));
+        network.getLine("L2").getCurrentLimits1().ifPresent(limits -> limits.setPermanentLimit(10000));
+        assertEquals(Set.of(), sidesOf(runWithCurrentLimitScalings(network), "L1"));
+
+        LimitScaling onL1 = LimitScaling.builder(LimitType.CURRENT, 0.001)
+                .withNetworkElementCriteria(new NetworkElementIdListCriterion(Set.of("L1")))
+                .build();
+        List<LimitViolation> violations = runWithCurrentLimitScalings(network, onL1);
+        assertFalse(sidesOf(violations, "L1").isEmpty());
+        assertEquals(Set.of(), sidesOf(violations, "L2"));
     }
 
     private static Set<String> operationalLimitsGroupIdsOf(List<LimitViolation> violations, String subjectId) {
