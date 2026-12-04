@@ -347,11 +347,11 @@ The default value is `4/3 = 1.333` and it must be greater than `1`.
 
 (param-lf-max-active-power-mismatch)=
 #### maxActivePowerMismatch
-<span style="color: red">TODO</span>
+See [`newtonRaphsonStoppingCriteriaType`](#newtonraphsonstoppingcriteriatype).
 
 (param-lf-max-angle-mismatch)=
 #### maxAngleMismatch
-<span style="color: red">TODO</span>
+See [`newtonRaphsonStoppingCriteriaType`](#newtonraphsonstoppingcriteriatype).
 
 (param-lf-max-newton-raphson-iterations)=
 #### maxNewtonRaphsonIterations
@@ -361,15 +361,15 @@ The default value is `15` and it must be greater or equal to `1`.
 
 (param-lf-max-ratio-mismatch)=
 #### maxRatioMismatch
-<span style="color: red">TODO</span>
+See [`newtonRaphsonStoppingCriteriaType`](#newtonraphsonstoppingcriteriatype).
 
 (param-lf-max-reactive-power-mismatch)=
 #### maxReactivePowerMismatch
-<span style="color: red">TODO</span>
+See [`newtonRaphsonStoppingCriteriaType`](#newtonraphsonstoppingcriteriatype).
 
 (param-lf-max-susceptance-mismatch)=
 #### maxSusceptanceMismatch
-<span style="color: red">TODO</span>
+See [`newtonRaphsonStoppingCriteriaType`](#newtonraphsonstoppingcriteriatype).
 
 (param-lf-max-voltage-change-state-vector-scaling-max-dphi)=
 #### maxVoltageChangeStateVectorScalingMaxDphi
@@ -391,11 +391,11 @@ The default value is `0.1 p.u.` and it must be greater than `0`.
 
 (param-lf-max-voltage-mismatch)=
 #### maxVoltageMismatch
-<span style="color: red">TODO</span>
+See [`newtonRaphsonStoppingCriteriaType`](#newtonraphsonstoppingcriteriatype).
 
 (param-lf-newton-raphson-conv-eps-per-eq)=
 #### newtonRaphsonConvEpsPerEq
-<span style="color: red">TODO</span>
+See [`newtonRaphsonStoppingCriteriaType`](#newtonraphsonstoppingcriteriatype).
 
 (param-lf-newton-raphson-stopping-criteria-type)=
 #### newtonRaphsonStoppingCriteriaType
