@@ -77,7 +77,10 @@ class WardReductionTest {
         List<BusSV> internalBusesSV = network.getBusView().getBusStream()
             .filter(bus -> internalVlIds.contains(bus.getVoltageLevel().getId()))
             .sorted(Comparator.comparing(Bus::getId))
-            .map(bus -> new BusSV(bus.getId(), bus.getV(), bus.getAngle()))
+            .map(bus -> new BusSV(
+                bus.getId(),
+                bus.getV() / bus.getVoltageLevel().getNominalV(),
+                bus.getAngle()))
             .toList();
 
         List<BusSV> boundaryBusesSV;
@@ -86,14 +89,20 @@ class WardReductionTest {
             boundaryBusesSV = network.getBusView().getBusStream()
                 .filter(bus -> boundaryBuses.contains(bus.getId()))
                 .sorted(Comparator.comparing(Bus::getId))
-                .map(bus -> new BusSV(bus.getId(), bus.getV(), bus.getAngle()))
+                .map(bus -> new BusSV(
+                    bus.getId(),
+                    bus.getV() / bus.getVoltageLevel().getNominalV(),
+                    bus.getAngle()))
                 .toList();
         } else {
             // Boundary buses after the reduction
             boundaryBusesSV = network.getBusBreakerView().getBusStream()
                 .filter(bus -> boundaryBuses.contains(bus.getId().replace("-equivalent", "")))
                 .sorted(Comparator.comparing(Bus::getId))
-                .map(bus -> new BusSV(bus.getId().replace("-equivalent", ""), bus.getV(), bus.getAngle()))
+                .map(bus -> new BusSV(
+                    bus.getId().replace("-equivalent", ""),
+                    bus.getV() / bus.getVoltageLevel().getNominalV(),
+                    bus.getAngle()))
                 .toList();
         }
 
