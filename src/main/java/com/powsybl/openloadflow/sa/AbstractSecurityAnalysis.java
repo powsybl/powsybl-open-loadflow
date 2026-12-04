@@ -380,7 +380,9 @@ public abstract class AbstractSecurityAnalysis<V extends Enum<V> & Quantity, E e
         branchResults.addAll(target.getBranchResults());
         twtResults.addAll(target.getThreeWindingsTransformerResults());
         busResults.addAll(target.getBusResults());
-        return new NetworkResult(branchResults, busResults, twtResults);
+        List<HvdcResult> hvdcResults = new ArrayList<>(source.getHvdcResults());
+        hvdcResults.addAll(target.getHvdcResults());
+        return new NetworkResult(branchResults, busResults, twtResults, hvdcResults);
     }
 
     protected abstract PostContingencyComputationStatus postContingencyStatusFromLoadFlowResult(R result);
@@ -584,7 +586,8 @@ public abstract class AbstractSecurityAnalysis<V extends Enum<V> & Quantity, E e
                     preContingencyLoadFlowResult.toComponentResultStatus().status(),
                     new LimitViolationsResult(preContingencyLimitViolationManager.getLimitViolations()),
                     new NetworkResult(preContingencyNetworkResult.getBranchResults(), preContingencyNetworkResult.getBusResults(),
-                    preContingencyNetworkResult.getThreeWindingsTransformerResults()),
+                    preContingencyNetworkResult.getThreeWindingsTransformerResults(),
+                    preContingencyNetworkResult.getHvdcResults()),
                     preContingencyLoadFlowResult.getDistributedActivePower() * PerUnit.SB,
                     preContingencyNetworkResult.getChangedPhaseTapChangers().values().stream().toList());
             return new SecurityAnalysisResult(preContingencyResult, postContingencyResults, operatorStrategyResults);
@@ -670,7 +673,8 @@ public abstract class AbstractSecurityAnalysis<V extends Enum<V> & Quantity, E e
                 new LimitViolationsResult(postContingencyLimitViolationManager.getLimitViolations()),
                 new NetworkResult(postContingencyNetworkResult.getBranchResults(),
                         postContingencyNetworkResult.getBusResults(),
-                        postContingencyNetworkResult.getThreeWindingsTransformerResults()),
+                        postContingencyNetworkResult.getThreeWindingsTransformerResults(),
+                    postContingencyNetworkResult.getHvdcResults()),
                 connectivityResult,
                 (preDistributedActivePower + result.getDistributedActivePower()) * PerUnit.SB,
                 postContingencyNetworkResult.getChangedPhaseTapChangers().values().stream().toList());
@@ -735,7 +739,8 @@ public abstract class AbstractSecurityAnalysis<V extends Enum<V> & Quantity, E e
                                           new LimitViolationsResult(postActionsViolationManager.getLimitViolations()),
                                           new NetworkResult(postActionsNetworkResult.getBranchResults(),
                                                             postActionsNetworkResult.getBusResults(),
-                                                            postActionsNetworkResult.getThreeWindingsTransformerResults()),
+                                                            postActionsNetworkResult.getThreeWindingsTransformerResults(),
+                    postActionsNetworkResult.getHvdcResults()),
                         result.getDistributedActivePower() * PerUnit.SB)
                 ));
     }

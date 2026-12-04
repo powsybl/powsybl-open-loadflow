@@ -52,6 +52,7 @@ public class PostContingencyNetworkResult extends AbstractNetworkResult {
         busResults.clear();
         branchResults.clear();
         threeWindingsTransformerResults.clear();
+        hvdcResults.clear();
     }
 
     public void addResults(StateMonitor monitor, Predicate<LfBranch> isBranchDisabled, Map<String, LfBranch.LfBranchResults> zeroImpedanceFlows) {

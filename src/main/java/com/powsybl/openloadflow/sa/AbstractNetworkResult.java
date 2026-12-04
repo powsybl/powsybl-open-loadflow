@@ -12,11 +12,13 @@ import com.powsybl.openloadflow.network.impl.LfLegBranch;
 import com.powsybl.openloadflow.network.impl.LfStarBus;
 import com.powsybl.openloadflow.network.impl.Transformers;
 import com.powsybl.openloadflow.network.util.ZeroImpedanceFlows;
+import com.powsybl.openloadflow.util.PerUnit;
 import com.powsybl.security.monitor.StateMonitor;
 import com.powsybl.security.monitor.StateMonitorIndex;
 import com.powsybl.security.results.BranchResult;
 import com.powsybl.security.results.BusResult;
 import com.powsybl.security.results.ChangedPhaseTapChanger;
+import com.powsybl.security.results.HvdcResult;
 import com.powsybl.security.results.ThreeWindingsTransformerResult;
 
 import java.util.*;
@@ -51,6 +53,8 @@ public abstract class AbstractNetworkResult {
 
     protected final Map<LfBranch, ChangedPhaseTapChanger> changedPhaseTapChangers = new HashMap<>();
 
+    protected final Map<String, HvdcResult> hvdcResults = new LinkedHashMap<>();
+
     protected AbstractNetworkResult(LfNetwork network, StateMonitorIndexes monitorIndexes, boolean createResultExtension, LoadFlowModel loadFlowModel, double dcPowerFactor) {
         this.network = Objects.requireNonNull(network);
         this.monitorIndex = Objects.requireNonNull(monitorIndexes.monitorIndex);
@@ -83,11 +87,41 @@ public abstract class AbstractNetworkResult {
                     .forEach(busConsumer);
         }
 
+        for (String hvdcLineId : monitor.getHvdcLineIds()) {
+            LfHvdc hvdc = network.getHvdcById(hvdcLineId);
+            if (hvdc != null && !hvdc.isDisabled()) {
+                hvdcResults.put(hvdcLineId, createHvdcResult(hvdc));
+            }
+        }
+
         if (!monitor.getThreeWindingsTransformerIds().isEmpty()) {
             monitor.getThreeWindingsTransformerIds().stream()
                     .filter(id -> network.getBusById(LfStarBus.getId(id)) != null && !network.getBusById(LfStarBus.getId(id)).isDisabled())
                     .forEach(threeWindingsTransformerResultsConsumer);
         }
+    }
+
+    /**
+     * Active power at the terminals of the converter stations of a HVDC line, as {@link LfHvdc#updateState()} would
+     * write it in the network. Only the HVDC lines modelled as such in the load flow network (i.e. the ones with an
+     * AC emulation control) have a result.
+     */
+    private static HvdcResult createHvdcResult(LfHvdc hvdc) {
+        double p1;
+        double p2;
+        if (hvdc.isAcEmulation() && hvdc.getAcEmulationControl().getAcEmulationStatus() == LfHvdc.AcEmulationControl.AcEmulationStatus.LINEAR_MODE) {
+            p1 = hvdc.getP1().eval() * PerUnit.SB;
+            p2 = hvdc.getP2().eval() * PerUnit.SB;
+        } else {
+            // saturated or frozen AC emulation, or active power set-point mode: VSCs targetP are in load convention
+            p1 = -hvdc.getConverterStation1().getTargetP() * PerUnit.SB;
+            p2 = -hvdc.getConverterStation2().getTargetP() * PerUnit.SB;
+        }
+        return new HvdcResult(hvdc.getId(), p1, p2);
+    }
+
+    public List<HvdcResult> getHvdcResults() {
+        return new ArrayList<>(hvdcResults.values());
     }
 
     public abstract List<BusResult> getBusResults();

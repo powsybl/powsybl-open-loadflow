@@ -38,6 +38,7 @@ public class PreContingencyNetworkResult extends AbstractNetworkResult {
         busResults.clear();
         branchResults.clear();
         threeWindingsTransformerResults.clear();
+        hvdcResults.clear();
     }
 
     private void addResults(StateMonitor monitor, Predicate<LfBranch> isBranchDisabled, Map<String, LfBranch.LfBranchResults> zeroImpedanceFlows) {

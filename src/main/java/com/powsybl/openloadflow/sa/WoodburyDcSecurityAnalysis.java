@@ -225,7 +225,8 @@ public class WoodburyDcSecurityAnalysis extends DcSecurityAnalysis {
                 new LimitViolationsResult(postContingencyLimitViolationManager.getLimitViolations()),
                 new NetworkResult(postContingencyNetworkResult.getBranchResults(),
                 postContingencyNetworkResult.getBusResults(),
-                postContingencyNetworkResult.getThreeWindingsTransformerResults()),
+                postContingencyNetworkResult.getThreeWindingsTransformerResults(),
+                    postContingencyNetworkResult.getHvdcResults()),
                 connectivityResult,
                 Double.NaN, // TODO: report distributed active power in Fast DC SA
                 postContingencyNetworkResult.getChangedPhaseTapChangers().values().stream().toList()
@@ -274,7 +275,8 @@ public class WoodburyDcSecurityAnalysis extends DcSecurityAnalysis {
                     new LimitViolationsResult(postActionsViolationManager.getLimitViolations()),
                     new NetworkResult(postActionsNetworkResult.getBranchResults(),
                         postActionsNetworkResult.getBusResults(),
-                        postActionsNetworkResult.getThreeWindingsTransformerResults()),
+                        postActionsNetworkResult.getThreeWindingsTransformerResults(),
+                    postActionsNetworkResult.getHvdcResults()),
                     Double.NaN) // TODO: report distributed active power in Fast DC SA
             )
         );
@@ -503,7 +505,8 @@ public class WoodburyDcSecurityAnalysis extends DcSecurityAnalysis {
                     new PreContingencyResult(LoadFlowResult.ComponentResult.Status.CONVERGED,
                             new LimitViolationsResult(preContingencyLimitViolationManager.getLimitViolations()),
                             new NetworkResult(preContingencyNetworkResult.getBranchResults(), preContingencyNetworkResult.getBusResults(),
-                            preContingencyNetworkResult.getThreeWindingsTransformerResults()),
+                            preContingencyNetworkResult.getThreeWindingsTransformerResults(),
+                    preContingencyNetworkResult.getHvdcResults()),
                             Double.NaN), // TODO: report distributed active power in Fast DC SA
                             postContingencyResults, operatorStrategyResults);
         }
