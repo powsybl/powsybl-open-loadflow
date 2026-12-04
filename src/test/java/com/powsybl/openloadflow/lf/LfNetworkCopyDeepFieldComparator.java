@@ -45,8 +45,7 @@ final class LfNetworkCopyDeepFieldComparator {
             "LfNetwork#connectivity", "LfNetwork#zeroImpedanceNetworksByModel",
             "AbstractLfBus#zeroImpedanceNetwork", "ZeroImpedanceContext#spanningTreeEdge",
             "LfBusImpl#violationLocation",
-            "AbstractLfBranch#currentLimits1", "AbstractLfBranch#activePowerLimits1", "AbstractLfBranch#apparentPowerLimits1",
-            "AbstractLfBranch#currentLimits2", "AbstractLfBranch#activePowerLimits2", "AbstractLfBranch#apparentPowerLimits2",
+            "AbstractLfBranch#limitsCache",
             // voltage control merge state, recomputed with the zero impedance networks
             "VoltageControl#mergeStatus", "VoltageControl#mainMergedVoltageControl",
             "VoltageControl#mergedDependentVoltageControls", "VoltageControl#disabled",
