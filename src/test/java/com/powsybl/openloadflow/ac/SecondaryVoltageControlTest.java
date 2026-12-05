@@ -723,13 +723,13 @@ class SecondaryVoltageControlTest {
         assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().get(0).getStatus());
         // B5-G has no equivalent local target voltage: it does not participate to the secondary voltage control and
         // its remote voltage control is kept (B6 stays at its 12.8 kV target), so only B8-G is adjusted.
-        assertEquals(6, result.getComponentResults().get(0).getIterationCount());
+        assertEquals(7, result.getComponentResults().get(0).getIterationCount());
 
         assertVoltageEquals(13, b10);
         assertVoltageEquals(12.8, b6);
         assertVoltageEquals(24.622, b8);
-        assertReactivePowerEquals(40.875, g5.getTerminal());
-        assertReactivePowerEquals(-76.332, g8.getTerminal());
+        assertReactivePowerEquals(40.863, g5.getTerminal());
+        assertReactivePowerEquals(-76.334, g8.getTerminal());
 
         LfNetworkParameters networkParameters = new LfNetworkParameters().setSecondaryVoltageControl(true);
         LfSecondaryVoltageControl svc = LfNetwork.load(network, new LfNetworkLoaderImpl(), networkParameters)

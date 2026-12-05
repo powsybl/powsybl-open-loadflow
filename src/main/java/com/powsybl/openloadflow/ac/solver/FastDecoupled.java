@@ -101,7 +101,11 @@ public class FastDecoupled extends AbstractAcSolver {
                  ZERO_V,
                  DISTR_RHO,
                  DISTR_SHUNT_B,
-                 DUMMY_TARGET_Q -> PhiVEquationType.V_EQUATION_TYPE;
+                 DUMMY_TARGET_Q,
+                 DISTR_Q_ZERO,
+                 BRANCH_DISTR_Q_ZERO,
+                 DISTR_RHO_ZERO,
+                 DISTR_SHUNT_B_ZERO -> PhiVEquationType.V_EQUATION_TYPE;
             default -> null;
         };
     }
@@ -114,7 +118,11 @@ public class FastDecoupled extends AbstractAcSolver {
             case BUS_V,
                  SHUNT_B,
                  BRANCH_RHO1,
-                 DUMMY_Q -> PhiVVariableType.V_VARIABLE_TYPE;
+                 DUMMY_Q,
+                 BUS_DISTR_Q,
+                 BRANCH_DISTR_Q,
+                 BUS_DISTR_RHO,
+                 BUS_DISTR_SHUNT_B -> PhiVVariableType.V_VARIABLE_TYPE;
             default -> null;
         };
     }
