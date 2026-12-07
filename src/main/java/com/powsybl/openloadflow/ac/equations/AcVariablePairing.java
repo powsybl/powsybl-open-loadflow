@@ -7,16 +7,12 @@
  */
 package com.powsybl.openloadflow.ac.equations;
 
-import com.powsybl.openloadflow.equations.Equation;
-import com.powsybl.openloadflow.equations.EquationSystem;
-import com.powsybl.openloadflow.equations.Variable;
-import com.powsybl.openloadflow.equations.VariablePairing;
+import com.powsybl.commons.PowsyblException;
+import com.powsybl.openloadflow.equations.*;
 import com.powsybl.openloadflow.network.*;
+import org.apache.commons.lang3.tuple.Pair;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
+import java.util.*;
 import java.util.function.Consumer;
 
 import static com.powsybl.openloadflow.ac.equations.AcEquationType.*;
@@ -28,9 +24,11 @@ public final class AcVariablePairing implements VariablePairing<AcVariableType, 
 
     private final LfNetwork network;
 
+    private boolean pairingValid = false;
+
     private EquationSystem<AcVariableType, AcEquationType> equationSystem;
 
-    private Map<Variable<AcVariableType>, List<Equation<AcVariableType, AcEquationType>>> alternativeEquationsMap;
+    private final Map<Variable<AcVariableType>, Set<Pair<AcEquationType, Integer>>> alternativeEquationsMap = new TreeMap<>();
 
     public AcVariablePairing(LfNetwork network) {
         this.network = Objects.requireNonNull(network);
@@ -65,8 +63,37 @@ public final class AcVariablePairing implements VariablePairing<AcVariableType, 
             case AcVariableType.BUS_V -> List.of(BUS_TARGET_Q, BUS_TARGET_V, DISTR_Q);
             case AcVariableType.DUMMY_P -> List.of(DUMMY_TARGET_P, ZERO_PHI);
             case AcVariableType.DUMMY_Q -> List.of(DUMMY_TARGET_Q, ZERO_V);
-            default -> null;
+            default -> Collections.emptyList();
         };
+    }
+
+    private record EquationInfo(AcEquationType equationType, int elementNum) {
+    }
+
+    public void buildVariablePairings() {
+        Set<Pair<AcEquationType, Integer>> activeEquationInfos = new HashSet<>();
+        Set<Pair<AcEquationType, Integer>> inactiveEquationInfos = new HashSet<>();
+
+        for (SingleEquation<AcVariableType, AcEquationType> eq : equationSystem.getEquations()) {
+            (eq.isActive() ? activeEquationInfos : inactiveEquationInfos).add(Pair.of(eq.getType(), eq.getElementNum()));
+        }
+        for (EquationArray<AcVariableType, AcEquationType> eqArray : equationSystem.getEquationArrays()) {
+            for (int elementNum = 0; elementNum < eqArray.getElementCount(); elementNum++) {
+                (eqArray.isElementActive(elementNum) ? activeEquationInfos : inactiveEquationInfos).add(Pair.of(eqArray.getType(), elementNum));
+            }
+        }
+        VariableSet<AcVariableType> variableSet = equationSystem.getVariableSet();
+        for (Pair<AcEquationType, Integer> activeEq : activeEquationInfos) {
+            Variable<AcVariableType> variable = variableSet.getVariable(activeEq.getRight(), variableType(activeEq.getLeft()));
+            Set<Pair<AcEquationType, Integer>> alternatives = alternativeEquationsMap.computeIfAbsent(variable, v -> new HashSet<>());
+            alternatives.add(activeEq);
+            System.out.println("Paired variable " + variable + " with equation " + activeEq);
+        }
+        boolean everyVariableHasOneEquation = alternativeEquationsMap.values().stream().allMatch(s -> s.size() == 1);
+        if (!everyVariableHasOneEquation) {
+            throw new PowsyblException("Error when pairing variables with equations"); // TO DO more clear error
+        }
+        pairingValid = true;
     }
 
     @Override
@@ -75,14 +102,11 @@ public final class AcVariablePairing implements VariablePairing<AcVariableType, 
     }
 
     @Override
-    public List<Equation<AcVariableType, AcEquationType>> getAlternativeEquations(Variable<AcVariableType> v) {
-        int elementNum = v.getElementNum();
-        List<Equation<AcVariableType, AcEquationType>> allAlternatives = new ArrayList<>();
-        for (AcEquationType eqType : Objects.requireNonNull(equationTypes(v.getType()))) {
-            var equation = equationSystem.getEquation(elementNum, eqType);
-            equation.ifPresent(allAlternatives::add);
+    public Set<Pair<AcEquationType, Integer>> getAlternativeEquations(Variable<AcVariableType> v) {
+        if (!pairingValid) {
+            buildVariablePairings();
         }
-        return allAlternatives;
+        return alternativeEquationsMap.getOrDefault(v, Collections.emptySet());
     }
 
     @Override

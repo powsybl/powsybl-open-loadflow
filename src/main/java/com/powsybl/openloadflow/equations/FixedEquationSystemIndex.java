@@ -1,5 +1,6 @@
 package com.powsybl.openloadflow.equations;
 
+import org.apache.commons.lang3.tuple.Pair;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -73,14 +74,16 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
         columnCount = 0;
         for (Variable<V> v : sortedVariablesToFind) {
             int column = v.getRow(); // Pairing the column to the same variable row
-            List<Equation<V, E>> equations = variablePairing.getAlternativeEquations(v);
-            for (Equation<V, E> eq : equations) {
+            Set<Pair<E, Integer>> equationsInfo = variablePairing.getAlternativeEquations(v);
+            for (Pair<E, Integer> eqInfo : equationsInfo) {
+                Equation<V, E> eq = equationSystem.getEquation(eqInfo.getRight(), eqInfo.getLeft()).orElseThrow();
                 eq.setColumn(column);
                 allSortedEquationsMap.computeIfAbsent(column, k -> new ArrayList<>()).add(eq);
             }
             columnCount++;
         }
         equationsIndexValid = true;
+        LOGGER.debug("Fixed equations index updated ({} columns)", columnCount);
     }
 
     public Map<Integer, List<Equation<V, E>>> getAllSortedEquationsMap() {

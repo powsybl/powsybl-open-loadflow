@@ -41,7 +41,7 @@ public class FixedJacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E>
 
     protected void initDer() {
         Stopwatch stopwatch = Stopwatch.createStarted();
-
+        int rowCount = equationSystem.getIndex().getRowCount();
         // Computing all derivatives (even the inactive ones)
         // but without filling any matrix, just initializing all caches and saving matrix element indices and rows
         for (SingleEquation<V, E> eq : equationSystem.getEquations()) {
@@ -114,7 +114,7 @@ public class FixedJacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E>
                 }
                 eq.replaceMatrixElementIndices(newMatrixElementIndices);
             }
-            // Adding (if non existing) a zero in the diagonal for identity (used if the variable is deactivated)
+            // Adding (if non existing) a zero in the diagonal for identity (used when the equation/variable pair is deactivated)
             int identityMatrixElementIndex = matrixColumnFiller.addZeroAndGetIndex(matrix, column, column);
             identityMatrixElementIndices.put(column, identityMatrixElementIndex);
         }

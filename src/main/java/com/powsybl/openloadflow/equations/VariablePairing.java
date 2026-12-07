@@ -11,8 +11,10 @@ import com.powsybl.openloadflow.ac.equations.AcEquationType;
 import com.powsybl.openloadflow.ac.equations.AcVariableType;
 import com.powsybl.openloadflow.network.ElementType;
 import com.powsybl.openloadflow.network.LfNetwork;
+import org.apache.commons.lang3.tuple.Pair;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * @author Gautier Bureau {@literal <gautier.bureau at rte-france.com>}
@@ -27,12 +29,14 @@ public interface VariablePairing<V extends Enum<V> & Quantity, E extends Enum<E>
 
     List<V> getVariablesToSortInBlockIndexing();
 
-    List<Equation<V, E>> getAlternativeEquations(Variable<V> v);
+    Set<Pair<E, Integer>> getAlternativeEquations(Variable<V> v);
 
     boolean fixesVariable(E equationType);
 
     default void forEachControllerVariable(ControllerVariableConsumer<V, E> consumer) {
     }
+
+
 
     @FunctionalInterface
     interface ControllerVariableConsumer<V extends Enum<V> & Quantity, E extends Enum<E> & Quantity> {

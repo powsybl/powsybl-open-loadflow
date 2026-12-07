@@ -162,6 +162,7 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
                 indicesStartByEquation = new int[elementCount];
                 Arrays.fill(indicesStartByEquation, -1);
                 indicesCountByEquation = new int[elementCount];
+                Arrays.fill(indicesCountByEquation, 0);
                 rows.clear();
             }
             indexes.clear();
@@ -411,6 +412,8 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
 
             @Override
             public void replaceMatrixElementIndices(int[] newMatrixElementIndices) {
+                System.out.println(matrixElementIndexes.rows);
+                System.out.println(matrixElementIndexes.indicesStartByEquation);
                 int i =  matrixElementIndexes.indicesStartByEquation[elementNum];
                 for (int newMatrixElementIndex : newMatrixElementIndices) {
                     matrixElementIndexes.indexes.setQuick(i, newMatrixElementIndex);
@@ -461,7 +464,7 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
             int[] termNumsConcatenatedStartIndices = termArray.getTermNumsConcatenatedStartIndices();
             for (int elementNum = 0; elementNum < elementCount; elementNum++) {
                 // skip inactive equations
-                if (!elementActive[elementNum] && !fixedJacobianMode) {
+                if (!elementActive[elementNum]) {
                     continue;
                 }
                 int column = getElementNumToColumn(elementNum);
