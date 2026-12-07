@@ -258,6 +258,12 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
                 .filter(actionElement -> !elementsToReconnect.contains(actionElement.getLfElement().getId()))
                 .filter(actionElement -> !(actionElement instanceof ComputedSwitchBranchElement switchElement && !switchElement.isEnabled()
                         && contingencyBranchIds.contains(actionElement.getLfElement().getId())))
+                // likewise, an action closing a branch which is already closed changes nothing: its element is skipped, as it
+                // would add the branch a second time
+                .filter(actionElement -> !(actionElement instanceof ComputedSwitchBranchElement switchElement && switchElement.isEnabled()
+                        && !switchElement.getLfBranch().isDisabled()
+                        && !permanentContingencyBranchIds.contains(actionElement.getLfElement().getId())
+                        && !contingencyBranchIds.contains(actionElement.getLfElement().getId())))
                 .collect(Collectors.toMap(ComputedElement::getLfElement, e -> e, (a, b) -> a, LinkedHashMap::new))
                 .values().stream().toList();
 

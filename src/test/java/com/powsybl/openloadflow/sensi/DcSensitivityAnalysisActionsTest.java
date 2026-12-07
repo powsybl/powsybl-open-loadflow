@@ -1296,4 +1296,45 @@ class DcSensitivityAnalysisActionsTest extends AbstractSensitivityAnalysisTest {
                     dc ? LoadFlowAssert.DELTA_POWER : 1e-2, "base case " + factor.getFunctionId());
         }
     }
+
+    /**
+     * An action closing a branch which is already closed changes nothing: same results as without the action.
+     */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void testActionClosingAnAlreadyClosedBranch(boolean dc) {
+        Network network = FourBusNetworkFactory.create();
+        SensitivityAnalysisParameters sensiParameters = createParameters(dc, "b1_vl_0", true)
+                .setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.CONTINGENCIES_AND_OPERATOR_STRATEGIES);
+        sensiParameters.getLoadFlowParameters().setBalanceType(LoadFlowParameters.BalanceType.PROPORTIONAL_TO_GENERATION_P_MAX);
+        List<Contingency> contingencies = List.of(new Contingency("l23", new BranchContingency("l23")));
+        List<SensitivityFactor> factors = createFactorMatrix(List.of(network.getGenerator("g2")), network.getBranchStream().toList());
+        List<OperatorStrategy> operatorStrategies = List.of(
+                new OperatorStrategy("close l14", ContingencyContext.specificContingency("l23"), new TrueCondition(), List.of("close l14")),
+                new OperatorStrategy("close l14 in base case", ContingencyContext.none(), new TrueCondition(), List.of("close l14")),
+                new OperatorStrategy("close l14 and open l13", ContingencyContext.specificContingency("l23"), new TrueCondition(), List.of("close l14", "open l13")),
+                new OperatorStrategy("open l13", ContingencyContext.specificContingency("l23"), new TrueCondition(), List.of("open l13")));
+        List<Action> actions = List.of(new TerminalsConnectionAction("close l14", "l14", false), new TerminalsConnectionAction("open l13", "l13", true));
+        SensitivityAnalysisResult result = sensiRunner.run(network, factors, new SensitivityAnalysisRunParameters()
+                .setContingencies(contingencies)
+                .setParameters(sensiParameters)
+                .setOperatorStrategies(operatorStrategies)
+                .setActions(actions));
+
+        Map<SensitivityState, SensitivityState> expectedStateByState = Map.of(
+                new SensitivityState("l23", "close l14"), SensitivityState.postContingency("l23"),
+                new SensitivityState(null, "close l14 in base case"), SensitivityState.PRE_CONTINGENCY,
+                new SensitivityState("l23", "close l14 and open l13"), new SensitivityState("l23", "open l13"));
+        expectedStateByState.forEach((state, expectedState) -> {
+            assertSame(SensitivityAnalysisResult.Status.SUCCESS, result.getStateStatus(state));
+            for (SensitivityFactor factor : factors) {
+                assertEquals(result.getFunctionReferenceValue(expectedState, factor.getFunctionId(), factor.getFunctionType()),
+                        result.getFunctionReferenceValue(state, factor.getFunctionId(), factor.getFunctionType()),
+                        dc ? LoadFlowAssert.DELTA_POWER : 1e-2, state + " " + factor.getFunctionId());
+                assertEquals(result.getSensitivityValue(expectedState, factor.getVariableId(), factor.getFunctionId(), factor.getFunctionType(), factor.getVariableType()),
+                        result.getSensitivityValue(state, factor.getVariableId(), factor.getFunctionId(), factor.getFunctionType(), factor.getVariableType()),
+                        dc ? LoadFlowAssert.DELTA_SENSITIVITY_VALUE : 1e-2, state + " " + factor.getFunctionId());
+            }
+        });
+    }
 }
