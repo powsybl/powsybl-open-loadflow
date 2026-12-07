@@ -396,6 +396,46 @@ class WoodburyDcSecurityAnalysisWithActionsTest extends AbstractOpenSecurityAnal
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
+    void testPreContingencyOperatorStrategy(boolean dcFastMode) {
+        // an operator strategy without contingency is simulated on the pre-contingency state
+        Network network = PhaseControlFactory.createWithTwoT2wtTwoLines();
+
+        List<StateMonitor> monitors = createAllBranchesMonitors(network);
+        List<Contingency> contingencies = List.of(new Contingency("L1", List.of(new BranchContingency("L1"))));
+        List<Action> actions = List.of(new PhaseTapChangerTapPositionAction("pst1Change", "PS1", false, 0));
+        List<OperatorStrategy> operatorStrategies = List.of(new OperatorStrategy("strategyTapChange", ContingencyContext.none(), new TrueCondition(), List.of("pst1Change")));
+
+        securityAnalysisParameters.getExtension(OpenSecurityAnalysisParameters.class)
+                .setDcFastMode(dcFastMode);
+
+        SecurityAnalysisResult resultWithoutStrategy = runSecurityAnalysis(network, contingencies, monitors, securityAnalysisParameters,
+                List.of(), List.of(), ReportNode.NO_OP);
+        SecurityAnalysisResult result = runSecurityAnalysis(network, contingencies, monitors, securityAnalysisParameters,
+                operatorStrategies, actions, ReportNode.NO_OP);
+
+        OperatorStrategyResult strategyResult = getOperatorStrategyResult(result, "strategyTapChange");
+        BranchResult brL2 = strategyResult.getNetworkResult().getBranchResult("L2");
+        BranchResult brPS1 = strategyResult.getNetworkResult().getBranchResult("PS1");
+
+        // the base case and the contingency are simulated as without the strategy
+        assertEquals(resultWithoutStrategy.getPreContingencyResult().getNetworkResult().getBranchResult("L2").getP1(),
+                result.getPreContingencyResult().getNetworkResult().getBranchResult("L2").getP1(), LoadFlowAssert.DELTA_POWER);
+        assertEquals(getPostContingencyResult(resultWithoutStrategy, "L1").getNetworkResult().getBranchResult("L2").getP1(),
+                getPostContingencyResult(result, "L1").getNetworkResult().getBranchResult("L2").getP1(), LoadFlowAssert.DELTA_POWER);
+        assertNotEquals(result.getPreContingencyResult().getNetworkResult().getBranchResult("PS1").getP1(), brPS1.getP1(), 1);
+
+        // Apply remedial action by hand
+        network.getTwoWindingsTransformer("PS1").getPhaseTapChanger().setTapPosition(0);
+        loadFlowRunner.run(network, parameters);
+
+        assertEquals(network.getLine("L2").getTerminal1().getP(), brL2.getP1(), LoadFlowAssert.DELTA_POWER);
+        assertEquals(network.getLine("L2").getTerminal2().getP(), brL2.getP2(), LoadFlowAssert.DELTA_POWER);
+        assertEquals(network.getTwoWindingsTransformer("PS1").getTerminal1().getP(), brPS1.getP1(), LoadFlowAssert.DELTA_POWER);
+        assertEquals(network.getTwoWindingsTransformer("PS1").getTerminal2().getP(), brPS1.getP2(), LoadFlowAssert.DELTA_POWER);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
     void testFastSaDcTwoContingenciesOneTapPositionChange(boolean dcFastMode) {
         Network network = PhaseControlFactory.createWithTwoT2wtTwoLines();
 
