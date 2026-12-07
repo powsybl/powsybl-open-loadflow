@@ -29,7 +29,9 @@ it connects are loaded as one `LfNetwork`. Each of them still has its own status
 A `MeasurementAggregator` converts the IIDM measurements of the network into `LfMeasurement`s on
 the buses and branches of the `LfNetwork`, see [Measurement aggregation](#measurement-aggregation).
 
-Only `estimate` is implemented. `analyseObservability` and `detectBadData` throw an
+`analyseObservability` and `estimate` are implemented. Both aggregate the measurements in the
+same way. With the same parameters, the observable islands of an estimation are therefore the
+observable islands that the observability analysis returns. `detectBadData` throws an
 `UnsupportedOperationException`.
 
 ### Parameters
@@ -94,6 +96,8 @@ An estimation writes the following to the `ReportNode` of the run parameters, fo
   above. When the `LfNetwork` holds several synchronous components, the status of each one is
   written under a line that gives its number.
 
+An observability analysis writes the first two items.
+
 ### Results
 
 | In the result | What it holds |
@@ -110,6 +114,50 @@ A component whose status is not `ESTIMATED` contributes only its `ComponentResul
 [How a run can end](#how-a-run-can-end). A component that is `ESTIMATED` contributes the results
 of its estimated islands. When the `LfNetwork` of such a component is not fully observable, the
 status text of the component starts with the observability summary.
+
+### Observability result
+
+`analyseObservability` returns an `ObservabilityResult` of the Core API. Its status is always
+`COMPLETED`. The analysis of a network that has no observable island is also completed, and all
+its islands are `NON_OBSERVABLE`. The analysis itself is described in
+[Observability](#observability).
+
+| In the result | What it holds |
+|---|---|
+| `ObservableIsland` | The buses of the bus view in one island, with the status `OBSERVABLE` or `NON_OBSERVABLE`. The islands are numbered from 1 over all synchronous components. These numbers can differ from the island numbers in the status text and in the report of an estimation, which number the islands of each `LfNetwork` from 1. The star bus of a three-winding transformer and the bus at the far end of a boundary line do not exist in the network, so they are not in the result |
+| `ElementObservability` of a branch | A line, a two-winding transformer, a tie line or a boundary line is observable when the buses it is connected to are in the same observable island. A three-winding transformer is observable when its three legs are. A branch between two observable islands is unobservable, because the angle difference between the two islands is unknown |
+| `ElementObservability` of an injection | A generator, a load, a shunt compensator or another device is observable when its bus is in an observable island |
+| `QuantityRedundancy` | One per measured quantity that the analysis uses, see below |
+
+`QuantityRedundancy.isRedundant()` is `false` for a critical measurement. A measurement is
+critical when its island is not observable without it. An error in a critical measurement cannot
+be detected. The redundancy of a measurement of an `LfNetwork` is given to IIDM equipment as
+follows:
+
+- A flow measurement: to its branch, at the measured side. A three-winding transformer has one
+  entry per leg. A boundary line is an injection in IIDM, so its entry has no side.
+- A bus injection: to every device of the bus that the injection accounts for. The analysis knows
+  only the sum of the powers of these devices.
+- A voltage measurement: to every device and shunt compensator of the bus. The IIDM observability
+  extensions hold a voltage quality on injections only, and the result follows them.
+
+A quantity has no entry in these cases:
+
+- it has no measurement;
+- its measurement is not used;
+- it is a current magnitude;
+- it is a flow at the connected end of a branch that is open at the other end;
+- it is the voltage of a bus that has no device and no shunt compensator.
+
+With the bus injection policy `SUM_METERED`, a device without measurement is part of the bus
+injection with a power of zero, so it has the entry of that injection.
+
+IIDM measurements that were merged as duplicates count as one measurement, as they do in the
+estimation. All of them are critical when the merged measurement is critical. With the duplicate
+measurement policy `KEEP_ALL`, each of them is a measurement of its own, and none of them is
+critical.
+
+Equipment that is disconnected, or outside the components in scope, has no entry in the result.
 
 ## What is implemented
 
@@ -225,8 +273,8 @@ reason. An island is observable when it also has a voltage measurement.
   branches between two islands.
 - For each measurement, whether the estimation of the observable islands uses it.
 - For each measurement, whether it is critical. `ObservabilityAnalysis.analyse` searches for the
-  critical measurements only on request, because this costs one search per measured quantity. An
-  estimation does not request it.
+  critical measurements only on request, because this costs one search per measured quantity. The
+  `analyseObservability` operation of the provider requests it, and an estimation does not.
 
 The analysis does not use:
 

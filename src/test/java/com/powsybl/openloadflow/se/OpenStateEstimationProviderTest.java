@@ -19,11 +19,14 @@ import com.powsybl.iidm.network.Injection;
 import com.powsybl.iidm.network.Network;
 import com.powsybl.iidm.network.ShuntCompensator;
 import com.powsybl.iidm.network.Terminal;
+import com.powsybl.iidm.network.ThreeSides;
 import com.powsybl.iidm.network.ThreeWindingsTransformer;
+import com.powsybl.iidm.network.TieLine;
 import com.powsybl.iidm.network.TwoWindingsTransformer;
 import com.powsybl.iidm.network.extensions.Measurement;
 import com.powsybl.iidm.network.extensions.Measurements;
 import com.powsybl.iidm.network.test.BoundaryLineNetworkFactory;
+import com.powsybl.iidm.network.test.EurostagTutorialExample1Factory;
 import com.powsybl.loadflow.LoadFlowParameters;
 import com.powsybl.math.matrix.DenseMatrixFactory;
 import com.powsybl.openloadflow.OpenLoadFlowParameters;
@@ -31,6 +34,9 @@ import com.powsybl.openloadflow.test.LoadFlowAssert;
 import com.powsybl.openloadflow.test.networks.AcDcNetworkFactory;
 import com.powsybl.openloadflow.test.networks.HvdcNetworkFactory;
 import com.powsybl.openloadflow.test.networks.T3wtFactory;
+import com.powsybl.stateestimation.ObservabilityResult;
+import com.powsybl.stateestimation.ObservabilityResult.IslandStatus;
+import com.powsybl.stateestimation.Quantity;
 import com.powsybl.stateestimation.StateEstimation;
 import com.powsybl.stateestimation.StateEstimationParameters;
 import com.powsybl.stateestimation.StateEstimationParameters.UnobservablePolicy;
@@ -49,6 +55,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletionException;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -704,11 +711,201 @@ class OpenStateEstimationProviderTest {
         assertTrue(result.getBusResults().stream().anyMatch(bus -> bus.getBusId().equals("vl5_0")));
     }
 
+    private ObservabilityResult analyseObservability(Network network, StateEstimationParameters parameters) {
+        return runner.analyseObservability(network, network.getVariantManager().getWorkingVariantId(),
+                new StateEstimationRunParameters().setParameters(parameters));
+    }
+
+    private static ObservabilityResult.ElementObservability elementObservability(ObservabilityResult result, String elementId) {
+        return result.getElementObservability(elementId).orElseThrow();
+    }
+
+    /** Whether the measurement of this quantity is redundant, or empty when the element has no entry for it. */
+    private static Optional<Boolean> redundancy(ObservabilityResult result, String elementId, Quantity quantity, ThreeSides side) {
+        return elementObservability(result, elementId).getRedundancies().stream()
+                .filter(redundancy -> redundancy.getQuantity() == quantity && redundancy.getSide().equals(Optional.ofNullable(side)))
+                .findFirst()
+                .flatMap(ObservabilityResult.QuantityRedundancy::isRedundant);
+    }
+
+    private static Set<String> busIds(Network network) {
+        return network.getBusView().getBusStream().map(Bus::getId).collect(Collectors.toSet());
+    }
+
     @Test
-    void throwsForTheOperationsThatAreNotImplemented() {
+    void classifiesANetworkWithAllMeasurementsAsObservableAndEveryMeasurementAsRedundant() {
+        ObservabilityResult result = analyseObservability(network, new StateEstimationParameters());
+
+        assertEquals(ObservabilityResult.Status.COMPLETED, result.getStatus());
+        assertEquals(1, result.getObservableIslands().size());
+        ObservabilityResult.ObservableIsland island = result.getObservableIslands().get(0);
+        assertEquals(1, island.getIslandNumber());
+        assertEquals(IslandStatus.OBSERVABLE, island.getStatus());
+        assertEquals(busIds(network), island.getBusIds());
+        for (Connectable<?> connectable : network.getConnectables()) {
+            assertTrue(elementObservability(result, connectable.getId()).isObservable(), connectable.getId());
+        }
+        assertTrue(result.getElementObservabilities().stream()
+                        .flatMap(element -> element.getRedundancies().stream())
+                        .allMatch(redundancy -> redundancy.isRedundant().equals(Optional.of(true))),
+                "every quantity is measured at both ends of each branch and at each bus");
+        assertEquals(4, elementObservability(result, "L1-2-1").getRedundancies().size(), "active and reactive power at both sides");
+        assertEquals(Optional.of(true), redundancy(result, "L1-2-1", Quantity.REACTIVE_POWER, ThreeSides.TWO));
+        assertEquals(3, elementObservability(result, "B1-G").getRedundancies().size(), "active power, reactive power and voltage");
+        assertEquals(Optional.of(true), redundancy(result, "B1-G", Quantity.VOLTAGE, null));
+    }
+
+    @Test
+    void findsTheCriticalMeasurements() {
+        // after this, the flows at the other end of its line are the only measurements that depend on the state of bus 8
+        invalidateMeasurements(network.getGenerator("B8-G"));
+        for (String measurementId : List.of("L7-8-1_P2", "L7-8-1_Q2", "L7-8-1_V2")) {
+            measurement(network, "L7-8-1", measurementId).setValid(false);
+        }
+        // bus 7 has no device. A zero injection there would give the flow of the line a second time
+        StateEstimationParameters parameters = new StateEstimationParameters().setZeroInjectionMode(ZeroInjectionMode.IGNORED);
+
+        ObservabilityResult result = analyseObservability(network, parameters);
+
+        assertEquals(1, result.getObservableIslands().size(), "the network is still observable");
+        assertTrue(elementObservability(result, "L7-8-1").isObservable());
+        assertEquals(Optional.of(false), redundancy(result, "L7-8-1", Quantity.ACTIVE_POWER, ThreeSides.ONE));
+        assertEquals(Optional.of(false), redundancy(result, "L7-8-1", Quantity.REACTIVE_POWER, ThreeSides.ONE));
+        assertEquals(Optional.empty(), redundancy(result, "L7-8-1", Quantity.ACTIVE_POWER, ThreeSides.TWO), "a quantity without a measurement has no entry");
+        assertTrue(elementObservability(result, "B8-G").isObservable());
+        assertTrue(elementObservability(result, "B8-G").getRedundancies().isEmpty());
+        assertEquals(Optional.of(true), redundancy(result, "L1-2-1", Quantity.ACTIVE_POWER, ThreeSides.ONE));
+    }
+
+    @Test
+    void returnsTheIslandsOfANetworkThatIsNotFullyObservable() {
+        String measuredBusId = network.getGenerator("B1-G").getTerminal().getBusView().getBus().getId();
+        keepOnlyTheMeasurementsAt(network, measuredBusId);
+        StateEstimationParameters parameters = new StateEstimationParameters().setZeroInjectionMode(ZeroInjectionMode.IGNORED);
+
+        ObservabilityResult result = analyseObservability(network, parameters);
+
+        assertEquals(ObservabilityResult.Status.COMPLETED, result.getStatus(), "a network that is not observable is still analyzed");
+        ObservabilityResult.ObservableIsland observableIsland = result.getIsland(measuredBusId).orElseThrow();
+        assertEquals(IslandStatus.OBSERVABLE, observableIsland.getStatus());
+        // the flows and voltages at both ends of the two lines of bus 1 make buses 1, 2 and 5 observable
+        assertEquals(3, observableIsland.getBusIds().size());
+        assertTrue(result.getObservableIslands().stream().filter(island -> island != observableIsland)
+                .allMatch(island -> island.getStatus() == IslandStatus.NON_OBSERVABLE));
+        assertEquals(busIds(network), result.getObservableIslands().stream().flatMap(island -> island.getBusIds().stream()).collect(Collectors.toSet()),
+                "every bus is in an island");
+        assertTrue(elementObservability(result, "B1-G").isObservable());
+        assertTrue(elementObservability(result, "L1-2-1").isObservable());
+        assertFalse(elementObservability(result, "L2-3-1").isObservable(), "the line leaves the observable island");
+        assertFalse(elementObservability(result, "B3-L").isObservable());
+        assertTrue(elementObservability(result, "B3-L").getRedundancies().isEmpty());
+    }
+
+    @Test
+    void returnsTheBranchesBetweenTwoObservableIslandsAsUnobservable() {
+        splitAtTheTransformers(network);
+        StateEstimationParameters parameters = new StateEstimationParameters().setZeroInjectionMode(ZeroInjectionMode.IGNORED);
+
+        ObservabilityResult result = analyseObservability(network, parameters);
+
+        assertEquals(List.of(1, 2), result.getObservableIslands().stream().map(ObservabilityResult.ObservableIsland::getIslandNumber).toList());
+        assertTrue(result.getObservableIslands().stream().allMatch(island -> island.getStatus() == IslandStatus.OBSERVABLE));
+        for (Branch<?> branch : network.getBranches()) {
+            assertEquals(!(branch instanceof TwoWindingsTransformer), elementObservability(result, branch.getId()).isObservable(),
+                    "the flow of a transformer is unknown, although the buses at both of its ends are observable: " + branch.getId());
+        }
+        assertTrue(elementObservability(result, "B3-L").isObservable());
+    }
+
+    @Test
+    void returnsAThreeWindingsTransformerAsOneElementWithARedundancyPerLeg() {
+        Network twtNetwork = solvedAndMetered(T3wtFactory.create());
+        ThreeWindingsTransformer transformer = twtNetwork.getThreeWindingsTransformers().iterator().next();
+
+        ObservabilityResult result = analyseObservability(twtNetwork, new StateEstimationParameters());
+
+        assertEquals(1, result.getObservableIslands().size());
+        assertEquals(busIds(twtNetwork), result.getObservableIslands().get(0).getBusIds(), "the star bus is no bus of the network");
+        assertTrue(result.getElementObservabilities().stream().allMatch(element -> twtNetwork.getIdentifiable(element.getElementId()) != null),
+                "a leg is no equipment of the network");
+        assertTrue(elementObservability(result, transformer.getId()).isObservable());
+        for (ThreeSides side : ThreeSides.values()) {
+            assertTrue(redundancy(result, transformer.getId(), Quantity.ACTIVE_POWER, side).isPresent(), "leg " + side);
+            assertTrue(redundancy(result, transformer.getId(), Quantity.REACTIVE_POWER, side).isPresent(), "leg " + side);
+        }
+    }
+
+    @Test
+    void returnsABoundaryLineAsAnInjectionWithoutSide() {
+        Network boundaryNetwork = solvedAndMetered(BoundaryLineNetworkFactory.create());
+        BoundaryLine boundaryLine = boundaryNetwork.getBoundaryLines().iterator().next();
+
+        ObservabilityResult result = analyseObservability(boundaryNetwork, new StateEstimationParameters());
+
+        assertEquals(busIds(boundaryNetwork), result.getObservableIslands().stream().flatMap(island -> island.getBusIds().stream()).collect(Collectors.toSet()),
+                "the boundary end is no bus of the network");
+        assertTrue(elementObservability(result, boundaryLine.getId()).isObservable());
+        assertEquals(Optional.of(true), redundancy(result, boundaryLine.getId(), Quantity.ACTIVE_POWER, null),
+                "the injection of the generator gives the flow of the line a second time");
+        assertEquals(Optional.of(true), redundancy(result, boundaryLine.getId(), Quantity.REACTIVE_POWER, null));
+    }
+
+    @Test
+    void numbersTheIslandsOverAllComponents() {
+        Network hvdcNetwork = solvedAndMetered(HvdcNetworkFactory.createVsc());
+
+        ObservabilityResult result = analyseObservability(hvdcNetwork, new StateEstimationParameters());
+
+        assertEquals(List.of(1, 2), result.getObservableIslands().stream().map(ObservabilityResult.ObservableIsland::getIslandNumber).toList(),
+                "each side of the DC link is a component of its own, with one island");
+        assertEquals(busIds(hvdcNetwork), result.getObservableIslands().stream().flatMap(island -> island.getBusIds().stream()).collect(Collectors.toSet()));
+    }
+
+    @Test
+    void returnsATieLineAsABranchAndGivesItsBoundaryLinesNoEntry() {
+        Network tieLineNetwork = solvedAndMetered(EurostagTutorialExample1Factory.createWithTieLine());
+
+        ObservabilityResult result = analyseObservability(tieLineNetwork, new StateEstimationParameters());
+
+        for (TieLine tieLine : tieLineNetwork.getTieLines()) {
+            assertTrue(elementObservability(result, tieLine.getId()).isObservable());
+            assertTrue(redundancy(result, tieLine.getId(), Quantity.ACTIVE_POWER, ThreeSides.ONE).isPresent());
+            assertTrue(result.getElementObservability(tieLine.getBoundaryLine1().getId()).isEmpty(), "a boundary line that is part of a tie line is not a branch of its own");
+            assertTrue(result.getElementObservability(tieLine.getBoundaryLine2().getId()).isEmpty());
+        }
+    }
+
+    @Test
+    void writesTheResultOfAnObservabilityAnalysisToTheReportNode() throws IOException {
+        splitAtTheTransformers(network);
+        ReportNode reportNode = newReportNode();
+        StateEstimationRunParameters runParameters = new StateEstimationRunParameters()
+                .setParameters(new StateEstimationParameters().setZeroInjectionMode(ZeroInjectionMode.IGNORED))
+                .setReportNode(reportNode);
+
+        runner.analyseObservability(network, network.getVariantManager().getWorkingVariantId(), runParameters);
+
+        LoadFlowAssert.assertReportEqualsString("""
+                + Test Report
+                   + Observability analysis on network 'ieee14cdf'
+                      + Network CC0 SC0
+                         + Network info
+                            Network has 14 buses and 20 branches
+                            Network balance: active generation=272.4 MW, active load=259 MW, reactive generation=0 MVar, reactive load=73.5 MVar
+                            Angle reference bus: VL1_0
+                            Slack bus: VL1_0
+                         + 100 measurement(s) built from 171 IIDM measurement(s)
+                            36 IIDM measurement(s) ignored: flagged invalid
+                            31 measurement(s) merged as duplicates
+                            4 IIDM measurement(s) summed with another one into a bus injection
+                         14 of 14 bus(es) observable, in 2 observable island(s). 3 branch(es) unobservable
+                """, reportNode);
+    }
+
+    @Test
+    void throwsForTheOperationThatIsNotImplemented() {
         StateEstimationResult result = runner.estimate(network, new StateEstimationParameters());
 
-        assertThrows(UnsupportedOperationException.class, () -> runner.analyseObservability(network));
         assertThrows(UnsupportedOperationException.class,
                 () -> provider.detectBadData(network, result, null, new StateEstimationRunParameters()));
     }

@@ -57,7 +57,10 @@ import java.util.concurrent.TimeUnit;
  * measurements attached to its equipment. Synchronous components connected through detailed DC
  * equipment are loaded as one {@code LfNetwork} and estimated together.
  *
- * <p>Of the three operations of the API, only {@link #estimate} is implemented.</p>
+ * <p>Of the three operations of the API, {@link #analyseObservability} and {@link #estimate} are
+ * implemented. Both aggregate the measurements in the same way. With the same parameters, the
+ * observable islands of an estimation are therefore the observable islands that the observability
+ * analysis returns.</p>
  *
  * <p>A synchronous component is fully observable when it is one observable island. For any other
  * component, the {@link UnobservablePolicy} selects the result: its observable islands are solved
@@ -97,7 +100,24 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
     @Override
     public CompletableFuture<ObservabilityResult> analyseObservability(Network network, String workingVariantId,
                                                                        StateEstimationRunParameters runParameters) {
-        throw new UnsupportedOperationException("Observability analysis is not supported yet");
+        Objects.requireNonNull(network);
+        Objects.requireNonNull(workingVariantId);
+        Objects.requireNonNull(runParameters);
+        StateEstimationParameters parameters = runParameters.getStateEstimationParameters();
+        ReportNode reportNode = StateEstimationReports.createObservabilityAnalysisReporter(runParameters.getReportNode(), network.getId());
+
+        return CompletableFuture.supplyAsync(() -> {
+            network.getVariantManager().setWorkingVariant(workingVariantId);
+            ObservabilityResultBuilder results = new ObservabilityResultBuilder(network);
+            for (LfNetwork lfNetwork : Networks.load(network, networkParameters(network, parameters), reportNode)) {
+                List<LfMeasurement> measurements = new MeasurementAggregator(lfNetwork, aggregationParameters(parameters)).aggregate(network);
+                // the estimation does not need the critical measurements, so only this operation searches for them
+                LfObservabilityResult observability = ObservabilityAnalysis.analyse(lfNetwork, measurements, true);
+                reportObservability(lfNetwork, observability);
+                results.add(lfNetwork, measurements, observability);
+            }
+            return results.build();
+        }, runParameters.getComputationManager().getExecutor());
     }
 
     @Override

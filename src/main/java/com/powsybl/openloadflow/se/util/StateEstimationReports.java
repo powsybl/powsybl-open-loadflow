@@ -31,6 +31,13 @@ public final class StateEstimationReports {
                 .add();
     }
 
+    public static ReportNode createObservabilityAnalysisReporter(ReportNode reportNode, String networkId) {
+        return reportNode.newReportNode()
+                .withMessageTemplate("olf.observabilityAnalysis")
+                .withUntypedValue("networkId", networkId)
+                .add();
+    }
+
     public static ReportNode reportMeasurementAggregation(ReportNode reportNode, int lfMeasurementCount, int iidmMeasurementCount) {
         return reportNode.newReportNode()
                 .withMessageTemplate("olf.stateEstimationMeasurementAggregation")
