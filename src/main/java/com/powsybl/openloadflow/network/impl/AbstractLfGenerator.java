@@ -62,10 +62,22 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
 
     private final boolean extrapolateReactiveLimits;
 
+    protected boolean isTargetQForcedInReactiveLimits = false;
+
+    protected boolean checkIfTargetQWithinReactiveLimits;
+
+    protected final boolean isReactiveLimits;
+
+    protected double tanPhi = Double.NaN;
+
     protected AbstractLfGenerator(LfNetwork network, double targetP, LfNetworkParameters parameters) {
         super(targetP, targetP);
         this.network = Objects.requireNonNull(network);
+        this.isReactiveLimits = parameters.isReactiveLimits();
         this.extrapolateReactiveLimits = parameters.isExtrapolateReactiveLimits();
+        // If parameter isReactiveLimits is active we should check the reactive limits in two cases:
+        // forceTargetQInReactiveLimits or tanPhi (overriden later in setReactivePowerPerActivePowerControl())
+        this.checkIfTargetQWithinReactiveLimits = parameters.isForceTargetQInReactiveLimits() && isReactiveLimits;
     }
 
     protected AbstractLfGenerator(AbstractLfGenerator other, LfNetwork network) {
@@ -84,6 +96,10 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
         this.referencePriority = other.referencePriority;
         this.reference = other.reference;
         this.extrapolateReactiveLimits = other.extrapolateReactiveLimits;
+        this.isReactiveLimits = other.isReactiveLimits;
+        this.checkIfTargetQWithinReactiveLimits = other.checkIfTargetQWithinReactiveLimits;
+        this.isTargetQForcedInReactiveLimits = other.isTargetQForcedInReactiveLimits;
+        this.tanPhi = other.tanPhi;
     }
 
     protected record ActivePowerControlHelper(boolean participating, double participationFactor, double droop, double minTargetP, double maxTargetP) {
@@ -181,8 +197,33 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
     }
 
     @Override
+    public boolean hasReactivePowerPerActivePowerControl() {
+        return generatorControlType == GeneratorControlType.REACTIVE_POWER_PER_ACTIVE_POWER;
+    }
+
+    @Override
     public OptionalDouble getRemoteControlReactiveKey() {
         return OptionalDouble.empty();
+    }
+
+    protected double checkIfWithinReactiveLimits(double targetQ) {
+        if (checkIfTargetQWithinReactiveLimits) {
+            double computedTargetQ = targetQ;
+            double minQ = getMinQ();
+            double maxQ = getMaxQ();
+            if (computedTargetQ < minQ) {
+                computedTargetQ = minQ;
+            } else if (computedTargetQ > maxQ) {
+                computedTargetQ = maxQ;
+            }
+            if (!isTargetQForcedInReactiveLimits && targetQ != computedTargetQ) { // Logging and reporting only on first update to avoid too much messages
+                String message = NetworkReports.reportGeneratorWithUpdatedTargetQ(network.getReportNode(), this, targetQ * PerUnit.SB, computedTargetQ * PerUnit.SB);
+                LOGGER.info(message);
+                isTargetQForcedInReactiveLimits = true;
+            }
+            return computedTargetQ;
+        }
+        return targetQ;
     }
 
     protected abstract Optional<ReactiveLimits> getReactiveLimits();
@@ -409,6 +450,17 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
         }
         this.generatorControlType = GeneratorControlType.REMOTE_REACTIVE_POWER;
         this.remoteTargetQ = remoteTargetQ / PerUnit.SB;
+    }
+
+    protected void setReactivePowerPerActivePowerControl(double tanPhi) {
+        if (Double.isNaN(tanPhi)) {
+            throw new PowsyblException("Cannot set REACTIVE_POWER_PER_ACTIVE_POWER with NaN slope");
+        }
+        this.tanPhi = tanPhi;
+        this.generatorControlType = GeneratorControlType.REACTIVE_POWER_PER_ACTIVE_POWER;
+        if (isReactiveLimits) {
+            checkIfTargetQWithinReactiveLimits = true;
+        }
     }
 
     @Override
