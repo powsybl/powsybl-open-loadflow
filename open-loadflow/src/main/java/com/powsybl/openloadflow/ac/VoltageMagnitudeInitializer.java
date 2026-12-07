@@ -88,6 +88,31 @@ public class VoltageMagnitudeInitializer implements VoltageInitializer {
         }
     }
 
+    /**
+     * Effective voltage magnitude ratio of a branch, including the effect of its shunt admittances.
+     * <p>
+     * With side 2 open, |v2| / |v1| = r1 / |1 + y2 z|; with side 1 open, |v1| / |v2| = 1 / (r1 |1 + y1 z|)
+     * (shunt y1 is on the inner side of the side 1 ideal ratio r1). The geometric mean of both no-load transfer
+     * ratios cancels the symmetric line charging effect and gives r1 * sqrt(|1 + y1 z| / |1 + y2 z|).
+     * This value is a physical property of the branch, so it does not depend on how the nominal voltage ratio
+     * is split between r1 and the shunts (e.g. LinePerUnitMode RATIO vs IMPEDANCE). Equals r1 when y1 == y2.
+     */
+    static double getEffectiveRatio(PiModel piModel) {
+        double r = piModel.getR();
+        double x = piModel.getX();
+        double g1 = piModel.getG1();
+        double b1 = piModel.getB1();
+        double g2 = piModel.getG2();
+        double b2 = piModel.getB2();
+        // 1 + y z with y = g + jb, z = r + jx
+        double m1 = Math.hypot(1 + g1 * r - b1 * x, g1 * x + b1 * r);
+        double m2 = Math.hypot(1 + g2 * r - b2 * x, g2 * x + b2 * r);
+        if (m1 == 0 || m2 == 0 || !Double.isFinite(m1) || !Double.isFinite(m2)) {
+            return piModel.getR1();
+        }
+        return piModel.getR1() * Math.sqrt(m1 / m2);
+    }
+
     public static final class InitVmBusEquationTerm extends AbstractElementEquationTerm<LfBus, InitVmVariableType, InitVmEquationType> {
 
         private final List<Variable<InitVmVariableType>> variables;
@@ -116,8 +141,9 @@ public class VoltageMagnitudeInitializer implements VoltageInitializer {
                 for (LfBranch neighborBranch : neighborBranches) {
                     PiModel piModel = neighborBranch.getPiModel();
                     double x = Math.max(Math.abs(piModel.getX()), lowImpedanceThreshold); // to avoid issues with negative reactances
-                    b += 1 / x;
-                    r += neighborBranch.getBus1() == bus ? 1 / piModel.getR1() : piModel.getR1();
+                    b += piModel.getR1() / x; // admittance on a V1.V2 base: same in RATIO and IMPEDANCE line modes
+                    double rhoEff = getEffectiveRatio(piModel);
+                    r += neighborBranch.getBus1() == bus ? 1 / rhoEff : rhoEff;
                 }
                 r /= neighborBranches.size();
 

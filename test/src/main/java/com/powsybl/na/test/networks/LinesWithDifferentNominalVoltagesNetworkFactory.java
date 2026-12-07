@@ -13,6 +13,7 @@ import com.powsybl.iidm.network.Generator;
 import com.powsybl.iidm.network.Network;
 import com.powsybl.iidm.network.extensions.ActivePowerControlAdder;
 import com.powsybl.iidm.network.regulation.RegulationMode;
+import org.apache.commons.math3.complex.Complex;
 
 /**
  * <p>test network with lines connecting buses with different nominal voltages
@@ -85,6 +86,59 @@ public class LinesWithDifferentNominalVoltagesNetworkFactory extends AbstractLoa
         createLine(network, b220B, b225g, "l220-225", x);
         createLine(network, b230B, b225g, "l230-225", x);
         network.getLines().forEach(l -> l.setR(r).setB1(halfBsh).setG1(halfGsh).setB2(halfBsh).setG2(halfGsh));
+        return network;
+    }
+
+    /**
+     * <p>225 kV generator bus connected to a 63 kV load bus by a single branch carrying the voltage transformation.</p>
+     *
+     * <pre>
+     *           225kV Bus     side1    side2      63kV Bus
+     *      g1----[b225]-----------(t225-63)---------[b63]---->l63 Load
+     * </pre>
+     *
+     * <p>The reference is a transformer with an ideal ratio {@code a = 225 / 63} on side 1 and a series impedance
+     * {@code zt} on side 2 (63 kV side), whose admittance matrix in physical units, with {@code yt = 1 / zt}, is:</p>
+     * <pre>
+     *     | I1 |   |  yt / a^2   -yt / a |   | V1 |
+     *     | I2 | = | -yt / a      yt     | . | V2 |
+     * </pre>
+     * <p>The branch is built in one of the two ways a line between different nominal voltages can be represented in
+     * per unit (ratio or impedance):</p>
+     * <p>If {@code equivalentLine} is false, the voltage transformation is a ratio: the branch is this transformer,
+     * with rated voltages 225 kV and 63 kV.</p>
+     * <p>If {@code equivalentLine} is true, the voltage transformation is carried by the series impedance and
+     * shunt admittances: the branch is a line, the exact pi-equivalent of this transformer. Identifying
+     * the admittance matrix above with the one of a pi model gives:</p>
+     * <ul>
+     *     <li>series impedance: {@code z = a * zt}</li>
+     *     <li>side 1 shunt admittance: {@code y1 = yt * (1 - a) / a^2}</li>
+     *     <li>side 2 shunt admittance: {@code y2 = yt * (a - 1) / a}</li>
+     * </ul>
+     * <p>Both networks are physically identical. As {@code a} is the nominal voltages ratio, the no-load voltage at the
+     * 63 kV end is 1 p.u.: for the line, with side 2 open, {@code V2 / V1 = 1 / (1 + y2 * z) = 1 / a}.</p>
+     */
+    public static Network createWithVoltageTransformation(boolean equivalentLine) {
+        Network network = Network.create(equivalentLine ? "voltage-transformation-line" : "voltage-transformation-transformer", "code");
+        Bus b225 = createBus(network, "s", "b225", 225);
+        Bus b63 = createBus(network, "s", "b63", 63);
+        createGenerator(b225, "g1", 10, 225);
+        createLoad(b63, "l63", 10);
+        double a = 225.0 / 63;
+        Complex zt = new Complex(0.2, 4); // in ohm, 63 kV side
+        if (equivalentLine) {
+            Complex yt = zt.reciprocal();
+            Complex z = zt.multiply(a);
+            Complex y1 = yt.multiply((1 - a) / (a * a));
+            Complex y2 = yt.multiply((a - 1) / a);
+            createLine(network, b225, b63, "t225-63", z.getReal(), z.getImaginary())
+                    .setG1(y1.getReal())
+                    .setB1(y1.getImaginary())
+                    .setG2(y2.getReal())
+                    .setB2(y2.getImaginary());
+        } else {
+            createTransformer(network, "s", b225, b63, "t225-63", zt.getReal(), zt.getImaginary(), 1);
+        }
         return network;
     }
 
