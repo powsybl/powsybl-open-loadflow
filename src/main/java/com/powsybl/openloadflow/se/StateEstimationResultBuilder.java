@@ -137,7 +137,7 @@ final class StateEstimationResultBuilder {
         }
         for (LfSynchronousNetwork synchronousNetwork : lfNetwork.getSynchronousNetworks()) {
             componentResults.add(new ComponentResultImpl(status, statusText,
-                    result.getIterationCount(), synchronousNetwork.getReferenceBus().getId(),
+                    result.getIterationCount(), List.of(synchronousNetwork.getReferenceBus().getId()),
                     objective.getOrDefault(synchronousNetwork.getNumSC(), 0.0)));
         }
     }
@@ -153,20 +153,37 @@ final class StateEstimationResultBuilder {
     /**
      * The star bus of a three-winding transformer and the bus at the far end of a boundary line do
      * not exist in the IIDM network, so they are left out.
+     *
+     * <p>The power of a bus is converted to the convention of {@code Bus.getP()} and
+     * {@code Bus.getQ()}. The estimated injection is positive for generation, and IIDM counts the
+     * power that the equipment consumes. The estimated injection leaves out the shunt
+     * compensators, and IIDM counts them in the reactive power of the bus.</p>
      */
     private void addBusResults(LfNetwork lfNetwork, WlsResult result) {
         for (WlsResult.BusResult estimated : result.getBusResults()) {
             if (lfNetwork.getBusById(estimated.busId()).isFictitious()) {
                 continue;
             }
-            busResults.add(new BusResultImpl(estimated.busId(), estimated.voltageLevelId(), estimated.v(), estimated.angle()));
+            Bus bus = network.getVoltageLevel(estimated.voltageLevelId()).getBusView().getBus(estimated.busId());
+            busResults.add(new BusResultImpl(estimated.busId(), estimated.voltageLevelId(), estimated.v(), estimated.angle(),
+                    -estimated.p(), -estimated.q() + shuntReactivePower(bus, estimated.v())));
             if (!Double.isNaN(estimated.vStandardDeviation())) {
                 quantityAccuracies.add(new QuantityAccuracyImpl(estimated.busId(), Quantity.VOLTAGE, null,
                         estimated.vStandardDeviation()));
             }
-            addInjectionResults(network.getVoltageLevel(estimated.voltageLevelId()).getBusView().getBus(estimated.busId()),
-                    estimated);
+            addInjectionResults(bus, estimated);
         }
+    }
+
+    /** The reactive power that the shunt compensators of the bus consume at this voltage, in MVar. */
+    private static double shuntReactivePower(Bus bus, double v) {
+        double q = 0;
+        for (Terminal terminal : bus.getConnectedTerminals()) {
+            if (terminal.getConnectable() instanceof ShuntCompensator shunt) {
+                q -= shunt.getB() * v * v;
+            }
+        }
+        return q;
     }
 
     /**

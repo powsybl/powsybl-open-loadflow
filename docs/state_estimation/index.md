@@ -84,10 +84,10 @@ The provider writes the following to the `ReportNode` of the run parameters, for
 | In the result | What it holds |
 |---|---|
 | `ComponentResult` | One per synchronous component. Components estimated together have the same status and iteration count. Each has its own reference bus and objective function value |
-| `BusResult` | One per bus of the bus view. The star bus of a three-winding transformer and the bus at the far end of a boundary line do not exist in the network and are left out |
+| `BusResult` | One per bus of the bus view, with its voltage and the power of its equipment. The active and reactive power have the sign and scope of `Bus.getP()` and `Bus.getQ()`: positive for consumption, and the reactive power includes the shunt compensators of the bus. The star bus of a three-winding transformer and the bus at the far end of a boundary line do not exist in the network and are left out |
 | `BranchResult` | Lines, two-winding transformers, tie lines, and boundary lines that are not part of a tie line. For such a boundary line, side 1 is the network side |
 | `ThreeWindingsTransformerResult` | The three legs. The values of a leg without an estimate are `NaN` |
-| `InjectionResult` | A shunt compensator, computed from the voltage at its bus. A generator, load or other device when it is the only one at its bus. The estimate gives only the sum of the devices of a bus, so devices that share a bus are not reported |
+| `InjectionResult` | A shunt compensator, computed from the voltage at its bus. A generator, load or other device when it is the only one at its bus. The estimate gives only the sum of the devices of a bus, so devices that share a bus are not reported. Their sum is in the `BusResult` |
 | `MeasurementResult` | One per IIDM measurement that the estimation used, in the sign convention of that IIDM measurement. IIDM measurements that were summed into a bus injection or merged as duplicates all carry the values of the resulting `LfMeasurement` |
 | `QuantityAccuracy` | The standard deviation of each estimated voltage magnitude. The accuracy of flows and injections is not reported yet |
 

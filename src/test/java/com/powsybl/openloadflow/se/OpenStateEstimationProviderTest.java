@@ -121,7 +121,7 @@ class OpenStateEstimationProviderTest {
         assertEquals(0, component.getObjectiveFunctionValue(), 1e-3, "meters that agree leave nothing to minimize");
 
         // the estimate and the load flow need not hold the same bus at angle zero
-        Bus reference = network.getBusView().getBus(component.getReferenceBusId());
+        Bus reference = network.getBusView().getBus(component.getReferenceBusIds().get(0));
         double shift = busResult(result, reference.getId()).getAngle() - reference.getAngle();
         assertEquals(network.getBusView().getBusStream().count(), result.getBusResults().size());
         for (Bus bus : network.getBusView().getBuses()) {
@@ -129,6 +129,8 @@ class OpenStateEstimationProviderTest {
             assertEquals(bus.getVoltageLevel().getId(), estimated.getVoltageLevelId());
             assertEquals(bus.getV(), estimated.getV(), STATE_TOLERANCE, "voltage at " + bus.getId());
             assertEquals(bus.getAngle(), estimated.getAngle() - shift, STATE_TOLERANCE, "angle at " + bus.getId());
+            assertEquals(bus.getP(), estimated.getP(), POWER_TOLERANCE, "active power at " + bus.getId());
+            assertEquals(bus.getQ(), estimated.getQ(), POWER_TOLERANCE, "reactive power at " + bus.getId());
         }
         assertEquals(result.getBusResults().size(), result.getQuantityAccuracies().size(), "one voltage accuracy per bus");
         assertTrue(result.getQuantityAccuracies().stream().allMatch(a -> a.getStandardDeviation() > 0 && a.getSide().isEmpty()));
@@ -272,7 +274,7 @@ class OpenStateEstimationProviderTest {
 
         assertEquals(StateEstimationResult.Status.FULLY_ESTIMATED, result.getStatus());
         assertEquals(2, result.getComponentResults().size());
-        assertEquals(2, result.getComponentResults().stream().map(ComponentResult::getReferenceBusId).distinct().count());
+        assertEquals(2, result.getComponentResults().stream().map(component -> component.getReferenceBusIds().get(0)).distinct().count());
         assertEquals(hvdcNetwork.getBusView().getBusStream().count(), result.getBusResults().size());
         assertEquals(0, busResult(result, "vl3_0").getAngle(), "the one bus behind the link is its own angle reference");
     }
@@ -291,7 +293,7 @@ class OpenStateEstimationProviderTest {
         double objective = result.getComponentResults().stream().mapToDouble(ComponentResult::getObjectiveFunctionValue).sum();
         assertEquals(0, objective, 1e-3, "each component holds the residuals of its own meters");
         assertEquals(result.getComponentResults().size(),
-                result.getComponentResults().stream().map(ComponentResult::getReferenceBusId).distinct().count());
+                result.getComponentResults().stream().map(component -> component.getReferenceBusIds().get(0)).distinct().count());
     }
 
     @Test
@@ -299,7 +301,7 @@ class OpenStateEstimationProviderTest {
         Network partlyMetered = IeeeCdfNetworkFactory.create14();
         TestMeasurements.addFromLoadFlow(partlyMetered);
         String referenceBusId = runner.estimate(partlyMetered, new StateEstimationParameters())
-                .getComponentResults().get(0).getReferenceBusId();
+                .getComponentResults().get(0).getReferenceBusIds().get(0);
         // keep the meters of the equipment at the reference bus and take every other one out
         for (Connectable<?> connectable : partlyMetered.getConnectables()) {
             List<? extends Terminal> terminals = connectable.getTerminals();

@@ -54,7 +54,7 @@
         <asciitable.version>0.3.2</asciitable.version>
         <archunit.version>1.5.1</archunit.version>
 
-        <powsybl-core.version>7.5.0-RC1</powsybl-core.version>
+        <powsybl-core.version>7.5.0</powsybl-core.version>
 
         <!--  This is required for later correct replacement of argline -->
         <argLine/>
@@ -164,7 +164,6 @@
         <dependency>
             <groupId>com.powsybl</groupId>
             <artifactId>powsybl-state-estimation-api</artifactId>
-            <version>${powsybl-core.version}</version>
         </dependency>
         <dependency>
             <groupId>com.powsybl</groupId>
