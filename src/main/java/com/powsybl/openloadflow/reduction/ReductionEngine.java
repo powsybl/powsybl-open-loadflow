@@ -63,10 +63,11 @@ public final class ReductionEngine {
             .map(b -> zones.getNetwork().getVoltageLevel(b.getVoltageLevelId()))
             .distinct()
             .toList();
+        List<Substation> internalSubstations = getBusesSubstations(zones.getInternalBuses(), zones.getNetwork());
         List<Substation> boundarySubstations = getBusesSubstations(zones.getBoundaryBuses(), zones.getNetwork());
         List<Substation> externalSubstations = getBusesSubstations(zones.getExternalBuses(), zones.getNetwork());
         List<Substation> substationsToRemove = externalSubstations.stream()
-            .filter(s -> !boundarySubstations.contains(s))
+            .filter(s -> !boundarySubstations.contains(s) && !internalSubstations.contains(s))
             .toList();
 
         // Create new voltage levels for boundary buses
