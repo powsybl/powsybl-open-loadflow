@@ -9,6 +9,7 @@ package com.powsybl.openloadflow.network.action;
 
 import com.powsybl.action.*;
 import com.powsybl.commons.PowsyblException;
+import com.powsybl.iidm.network.BoundaryLine;
 import com.powsybl.iidm.network.Branch;
 import com.powsybl.iidm.network.Network;
 import com.powsybl.iidm.network.Switch;
@@ -64,8 +65,11 @@ public final class Actions {
 
                 case TerminalsConnectionAction.NAME: {
                     TerminalsConnectionAction terminalsConnectionAction = (TerminalsConnectionAction) action;
+                    // a paired boundary line is a half of a tie line: the action operates the tie line
+                    BoundaryLine boundaryLine = network.getBoundaryLine(terminalsConnectionAction.getElementId());
                     if (network.getBranch(terminalsConnectionAction.getElementId()) == null &&
-                        network.getThreeWindingsTransformer(terminalsConnectionAction.getElementId()) == null) {
+                        network.getThreeWindingsTransformer(terminalsConnectionAction.getElementId()) == null &&
+                        (boundaryLine == null || !boundaryLine.isPaired())) {
                         throw new PowsyblException("Branch or three windings transformer '" + terminalsConnectionAction.getElementId() + NOT_FOUND);
                     }
                     break;
