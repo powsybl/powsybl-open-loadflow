@@ -9,7 +9,6 @@ package com.powsybl.openloadflow.se;
 
 import com.google.auto.service.AutoService;
 import com.google.common.base.Stopwatch;
-import com.powsybl.commons.PowsyblException;
 import com.powsybl.commons.config.ModuleConfig;
 import com.powsybl.commons.config.PlatformConfig;
 import com.powsybl.commons.extensions.Extension;
@@ -58,14 +57,15 @@ import java.util.concurrent.TimeUnit;
  * measurements attached to its equipment. Synchronous components connected through detailed DC
  * equipment are loaded as one {@code LfNetwork} and estimated together.
  *
- * <p>Of the three operations of the API, only {@link #estimate} is implemented. When the
- * measurements do not determine the state at every bus of a component, the whole component is
- * reported {@code UNOBSERVABLE}. Its observable islands are not estimated separately, so
- * {@link UnobservablePolicy#ESTIMATE_OBSERVABLE_ISLANDS} behaves as
- * {@link UnobservablePolicy#SKIP_COMPONENT}.</p>
+ * <p>Of the three operations of the API, only {@link #estimate} is implemented.</p>
  *
- * <p>The settings of the iteration are taken from the {@link OpenStateEstimationParameters}
- * extension of the parameters. Without the extension, the default values apply.</p>
+ * <p>A synchronous component is fully observable when it is one observable island. For any other
+ * component, the {@link UnobservablePolicy} selects the result: its observable islands are solved
+ * separately, its status is {@code UNOBSERVABLE}, or a {@code PowsyblException} is thrown.</p>
+ *
+ * <p>The settings of the iteration and the range of realistic voltage magnitudes are taken from the
+ * {@link OpenStateEstimationParameters} extension of the parameters. Without the extension, the
+ * default values apply.</p>
  *
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
  */
@@ -149,10 +149,13 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
         return config.getOptionalModuleConfig(OpenStateEstimationParameters.MODULE_SPECIFIC_PARAMETERS);
     }
 
-    /** Returns false when zero injections are requested as equality constraints, which {@link #estimate} does not support. */
+    /** Returns false for zero injections as equality constraints, and for a highest realistic voltage that is not above the lowest one. */
     @Override
     public boolean checkParameters(StateEstimationRunParameters runParameters) {
-        return runParameters.getStateEstimationParameters().getZeroInjectionMode() != ZeroInjectionMode.EQUALITY_CONSTRAINT;
+        StateEstimationParameters parameters = runParameters.getStateEstimationParameters();
+        OpenStateEstimationParameters parametersExt = OpenStateEstimationParameters.get(parameters);
+        return parameters.getZeroInjectionMode() != ZeroInjectionMode.EQUALITY_CONSTRAINT
+                && parametersExt.getMaxRealisticVoltage() > parametersExt.getMinRealisticVoltage();
     }
 
     @Override
@@ -182,41 +185,90 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
     private StateEstimationResult run(Network network, String variantId, StateEstimationParameters parameters,
                                       ReportNode reportNode) {
         OpenStateEstimationParameters parametersExt = OpenStateEstimationParameters.get(parameters);
-        MeasurementAggregationParameters aggregation = new MeasurementAggregationParameters()
-                .setBusInjectionPolicy(parameters.getBusInjectionPolicy())
-                .setDuplicateMeasurementPolicy(parameters.getDuplicateMeasurementPolicy())
-                .setZeroInjectionMode(parameters.getZeroInjectionMode())
-                .setRelativeStandardDeviationFloor(parameters.getRelativeStandardDeviationFloor());
-        // a branch with an impedance below the minimum of the estimator is given that minimum
-        LfNetworkParameters networkParameters = new LfNetworkParameters()
-                .setComponentMode(componentMode(parameters.getComponentMode()))
-                .setAcDcNetwork(network.getDcNodeCount() > 0)
-                .setMinImpedance(true)
-                .setLowImpedanceThreshold(WlsStateEstimator.MINIMUM_BRANCH_IMPEDANCE);
+        MeasurementAggregationParameters aggregation = aggregationParameters(parameters);
+        LfNetworkParameters networkParameters = networkParameters(network, parameters);
 
         StateEstimationResultBuilder results = new StateEstimationResultBuilder(network, parameters.getResidualThreshold());
         // the load flow marks a component without a generator as invalid, but it can still be estimated
         for (LfNetwork lfNetwork : Networks.load(network, networkParameters, reportNode)) {
             List<LfMeasurement> measurements = new MeasurementAggregator(lfNetwork, aggregation).aggregate(network);
             WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, measurements, matrixFactory);
+            // the observability is written before the estimation, which throws under the THROW policy when a component is not fully observable
+            reportObservability(lfNetwork, estimator.getObservability());
+            estimator.setRealisticVoltageRange(parametersExt.getMinRealisticVoltage(), parametersExt.getMaxRealisticVoltage());
             estimator.init(voltageInitializer(parameters.getVoltageInitMode(), networkParameters));
-            WlsResult result = estimator.estimate(parametersExt.getWlsParameters());
+            WlsResult result = estimator.estimate(parametersExt.getWlsParameters(), parameters.getUnobservablePolicy());
             reportCompletion(lfNetwork.getReportNode(), result);
-            ComponentResult component = results.add(lfNetwork, measurements, result);
-            if (component.getStatus() == ComponentResult.Status.UNOBSERVABLE
-                    && parameters.getUnobservablePolicy() == UnobservablePolicy.THROW) {
-                throw new PowsyblException("Network " + lfNetwork + " is unobservable: " + component.getStatusText());
-            }
+            results.add(lfNetwork, measurements, result);
         }
         return results.build(variantId);
     }
 
+    private static MeasurementAggregationParameters aggregationParameters(StateEstimationParameters parameters) {
+        return new MeasurementAggregationParameters()
+                .setBusInjectionPolicy(parameters.getBusInjectionPolicy())
+                .setDuplicateMeasurementPolicy(parameters.getDuplicateMeasurementPolicy())
+                .setZeroInjectionMode(parameters.getZeroInjectionMode())
+                .setRelativeStandardDeviationFloor(parameters.getRelativeStandardDeviationFloor());
+    }
+
+    /** A branch with an impedance below the minimum of the estimator is given that minimum. */
+    private static LfNetworkParameters networkParameters(Network network, StateEstimationParameters parameters) {
+        return new LfNetworkParameters()
+                .setComponentMode(componentMode(parameters.getComponentMode()))
+                .setAcDcNetwork(network.getDcNodeCount() > 0)
+                .setMinImpedance(true)
+                .setLowImpedanceThreshold(WlsStateEstimator.MINIMUM_BRANCH_IMPEDANCE);
+    }
+
+    /** Writes the observability summary and the number of measurements that are not used. */
+    private static void reportObservability(LfNetwork lfNetwork, LfObservabilityResult observability) {
+        ReportNode observabilityNode = StateEstimationReports.reportObservability(lfNetwork.getReportNode(),
+                observability.getObservableBusCount(), observability.getBusCount(), observability.getObservableIslandCount(),
+                observability.getUnobservableBranchIds().size(), observability.isFullyObservable());
+        if (observability.getNotUsedMeasurementCount() > 0) {
+            StateEstimationReports.reportMeasurementsNotUsed(observabilityNode, observability.getNotUsedMeasurementCount());
+        }
+        LOGGER.info("Network {}: {}", lfNetwork, observability.getSummary());
+    }
+
+    /** When the network has several synchronous components, the status of each one is written under a line that gives its number. */
     private static void reportCompletion(ReportNode reportNode, WlsResult result) {
-        String status = result.getStatus().name();
-        if (result.getStatus() == ComponentResult.Status.ESTIMATED) {
-            StateEstimationReports.reportStateEstimationCompleteWithSuccess(reportNode, status, result.getIterationCount());
+        boolean severalComponents = result.getSynchronousComponentResults().size() > 1;
+        for (WlsResult.SynchronousComponentResult componentResult : result.getSynchronousComponentResults()) {
+            ReportNode componentNode = severalComponents
+                    ? StateEstimationReports.reportSynchronousComponent(reportNode, componentResult.synchronousComponentNumber())
+                    : reportNode;
+            reportCompletion(componentNode, result, componentResult);
+        }
+    }
+
+    /**
+     * Writes the status of one synchronous component. With several observable islands, one line per
+     * island that is not estimated replaces the status text, which gives the reason for one island only.
+     */
+    private static void reportCompletion(ReportNode reportNode, WlsResult result, WlsResult.SynchronousComponentResult componentResult) {
+        String status = componentResult.status().name();
+        List<WlsResult.IslandResult> islandResults = result.getIslandResults().stream()
+                .filter(islandResult -> islandResult.synchronousComponentNumber() == componentResult.synchronousComponentNumber())
+                .toList();
+        boolean severalIslands = islandResults.size() > 1;
+        ReportNode completionNode;
+        if (componentResult.status() == ComponentResult.Status.ESTIMATED) {
+            completionNode = StateEstimationReports.reportStateEstimationCompleteWithSuccess(reportNode, status, componentResult.iterationCount());
         } else {
-            StateEstimationReports.reportStateEstimationCompleteWithError(reportNode, status, result.getIterationCount(), result.getStatusText());
+            // for UNOBSERVABLE, the status text repeats the observability summary
+            String statusText = severalIslands || componentResult.status() == ComponentResult.Status.UNOBSERVABLE ? "" : componentResult.statusText();
+            completionNode = StateEstimationReports.reportStateEstimationCompleteWithError(reportNode, status, componentResult.iterationCount(), statusText);
+        }
+        if (severalIslands) {
+            for (WlsResult.IslandResult islandResult : islandResults) {
+                if (!islandResult.isEstimated()) {
+                    int busCount = result.getObservability().getIslands().get(islandResult.islandNumber() - 1).busCount();
+                    StateEstimationReports.reportIslandNotEstimated(completionNode, islandResult.islandNumber(), busCount,
+                            islandResult.status().name(), islandResult.statusText());
+                }
+            }
         }
     }
 

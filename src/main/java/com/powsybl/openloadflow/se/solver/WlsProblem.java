@@ -7,29 +7,27 @@
  */
 package com.powsybl.openloadflow.se.solver;
 
-import com.powsybl.commons.PowsyblException;
 import com.powsybl.math.matrix.Matrix;
 import com.powsybl.math.matrix.MatrixFactory;
 import com.powsybl.openloadflow.ac.equations.AcEquationType;
 import com.powsybl.openloadflow.ac.equations.AcVariableType;
 import com.powsybl.openloadflow.equations.Equation;
 import com.powsybl.openloadflow.equations.EquationSystem;
-import com.powsybl.openloadflow.equations.Variable;
-import com.powsybl.openloadflow.network.LfBus;
-import com.powsybl.openloadflow.network.LfNetwork;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 
 /**
- * The weighted least squares problem a {@link WlsSolver} works on: the measurement model h(x),
- * what each measurement says, how far it is trusted and which state variables are unknowns.
+ * The weighted least squares problem that a {@link WlsSolver} works on: the measurement function
+ * h(x), the value and the weight of each measurement, and the state variables that are unknowns.
  *
- * <p>h lives in the load flow's {@code EquationSystem}, keyed on {@code AcEquationType}. Two
- * measurements of the same quantity share an equation and a row of H but keep their own residuals.
- * The angle of each reference bus is not an unknown.</p>
+ * <p>h is held in an {@code EquationSystem} of the load flow, with one equation per measured
+ * quantity. Two measurements of the same quantity have the same equation and the same row of H, but
+ * each has its own residual.</p>
+ *
+ * <p>The equation system can contain equations and state variables that are not part of the
+ * problem. The two flag arrays of the constructor exclude measurements and fix state variables,
+ * such as the angle of a reference bus and the variables of a bus outside the islands to solve.</p>
  *
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
  */
@@ -42,53 +40,65 @@ public final class WlsProblem {
     public record ScaledJacobian(Matrix matrix, boolean finite) {
     }
 
-    private final LfNetwork network;
-
     private final EquationSystem<AcVariableType, AcEquationType> equationSystem;
 
-    /** The equation of each measurement, in measurement order; two measurements of one quantity share it. */
+    /** The equation of each measurement, in measurement order. Two measurements of the same quantity have the same equation. */
     private final List<Equation<AcVariableType, AcEquationType>> equations;
 
     private final double[] values;
 
+    /**
+     * The weight of each measurement. It is zero for an excluded measurement, which then does not
+     * contribute to the equation weights, to the projected residuals or to the objective function.
+     */
     private final double[] weights;
+
+    private final int includedMeasurementCount;
 
     private final MatrixFactory matrixFactory;
 
-    /** Per equation, the square root of the summed weight of every measurement of that quantity. */
+    /** Per equation, the square root of the sum of the weights of the included measurements of that quantity. */
     private final double[] sqrtWeight;
 
     /** Per equation, whether it is a current magnitude. */
     private final boolean[] current;
 
-    /** The state row of each variable mapped onto its gain column, -1 where it is not an unknown. */
+    /** Per state row, the gain column of the variable, or -1 when the variable is not an unknown. */
     private final int[] rowToColumn;
 
     private final int unknownCount;
 
     /**
-     * @param network            the network the equations are written on
      * @param equationSystem     the measurement model
      * @param equations          the equation of each measurement, in measurement order
-     * @param values             what each measurement says, per unit
+     * @param values             the value of each measurement, per unit
      * @param standardDeviations the standard deviation of each measurement, per unit
-     * @param matrixFactory      creates the matrices handed to a solver
+     * @param included           per measurement, whether the problem includes it
+     * @param unknown            per state row, whether the variable is an unknown of the problem
+     * @param matrixFactory      creates the matrices given to a solver
      */
-    public WlsProblem(LfNetwork network, EquationSystem<AcVariableType, AcEquationType> equationSystem,
+    public WlsProblem(EquationSystem<AcVariableType, AcEquationType> equationSystem,
                       List<Equation<AcVariableType, AcEquationType>> equations, double[] values,
-                      double[] standardDeviations, MatrixFactory matrixFactory) {
-        this.network = Objects.requireNonNull(network);
+                      double[] standardDeviations, boolean[] included, boolean[] unknown, MatrixFactory matrixFactory) {
         this.equationSystem = Objects.requireNonNull(equationSystem);
         this.equations = List.copyOf(equations);
         this.values = values.clone();
         this.matrixFactory = Objects.requireNonNull(matrixFactory);
-        if (values.length != equations.size() || standardDeviations.length != equations.size()) {
-            throw new IllegalArgumentException("Expected one value and one standard deviation per measurement");
+        if (values.length != equations.size() || standardDeviations.length != equations.size() || included.length != equations.size()) {
+            throw new IllegalArgumentException("Expected one value, one standard deviation and one inclusion flag per measurement");
+        }
+        if (unknown.length != equationSystem.getIndex().getRowCount()) {
+            throw new IllegalArgumentException("Expected one flag per state row that tells whether the variable is an unknown");
         }
         weights = new double[values.length];
+        int count = 0;
         for (int i = 0; i < weights.length; i++) {
-            weights[i] = 1 / (standardDeviations[i] * standardDeviations[i]);
+            if (included[i]) {
+                weights[i] = 1 / (standardDeviations[i] * standardDeviations[i]);
+                count++;
+            }
         }
+        includedMeasurementCount = count;
 
         // measurements sharing a row of H add their weights
         int equationCount = equationSystem.getIndex().getColumnCount();
@@ -104,50 +114,25 @@ public final class WlsProblem {
             sqrtWeight[column] = Math.sqrt(sqrtWeight[column]);
         }
 
-        rowToColumn = indexUnknowns();
-        unknownCount = (int) Arrays.stream(rowToColumn).filter(column -> column >= 0).count();
-    }
-
-    /**
-     * Gives every unknown a gain column. Only angle differences are physical, so one angle per
-     * synchronous component is held fixed. Those are exactly the buses the network marks as
-     * reference, the same ones the AC load flow pins, so the estimator inherits its angle origin
-     * rather than inventing one.
-     */
-    private int[] indexUnknowns() {
-        int rowCount = equationSystem.getIndex().getRowCount();
-        boolean[] fixed = new boolean[rowCount];
-        int referenceCount = 0;
-        for (LfBus bus : network.getBuses()) {
-            if (bus.isReference()) {
-                referenceCount++;
-                int row = angleRow(bus);
-                if (row >= 0) {
-                    fixed[row] = true;
-                }
-            }
-        }
-        if (referenceCount == 0) {
-            throw new PowsyblException("No angle reference bus in network " + network
-                    + ": the estimate would be determined only up to an arbitrary angle shift");
-        }
-        int[] columns = new int[rowCount];
+        rowToColumn = new int[unknown.length];
         int next = 0;
-        for (int row = 0; row < rowCount; row++) {
-            columns[row] = fixed[row] ? -1 : next++;
+        for (int row = 0; row < unknown.length; row++) {
+            rowToColumn[row] = unknown[row] ? next++ : -1;
         }
-        return columns;
+        unknownCount = next;
     }
 
-    private int angleRow(LfBus bus) {
-        return equationSystem.getVariableSet().getVariable(bus.getNum(), AcVariableType.BUS_PHI).getRow();
+    /** The number of included measurements. */
+    public int getIncludedMeasurementCount() {
+        return includedMeasurementCount;
     }
 
-    public int getMeasurementCount() {
-        return values.length;
+    /** Whether the problem includes the measurement at this position. */
+    public boolean isIncluded(int measurementIndex) {
+        return weights[measurementIndex] > 0;
     }
 
-    /** The measured quantities, which are fewer than the measurements where two measurements share one. */
+    /** The number of measured quantities. It is smaller than the number of measurements when two measurements measure the same quantity. */
     public int getEquationCount() {
         return sqrtWeight.length;
     }
@@ -156,12 +141,12 @@ public final class WlsProblem {
         return unknownCount;
     }
 
-    /** The column a measurement's quantity has in H^T, and so in a scaled Jacobian. */
+    /** The column of the quantity of a measurement in H^T, which is also its column in a scaled Jacobian. */
     public int getEquationColumn(int measurement) {
         return equations.get(measurement).getColumn();
     }
 
-    /** The summed weight of every measurement of the quantity in that column. */
+    /** The sum of the weights of the included measurements of the quantity in that column. */
     public double getEquationWeight(int equationColumn) {
         return sqrtWeight[equationColumn] * sqrtWeight[equationColumn];
     }
@@ -180,11 +165,17 @@ public final class WlsProblem {
         return h;
     }
 
-    /** What each meter reads less what the current state predicts, per unit, in measurement order. */
+    /**
+     * The value of each measurement minus the value predicted at the current state, per unit, in
+     * measurement order. Zero for an excluded measurement, which is not evaluated because it can depend
+     * on state variables that are not unknowns and whose values can be {@code NaN}.
+     */
     public double[] residuals() {
-        double[] residuals = evaluate();
+        double[] residuals = new double[equations.size()];
         for (int i = 0; i < residuals.length; i++) {
-            residuals[i] = values[i] - residuals[i];
+            if (isIncluded(i)) {
+                residuals[i] = values[i] - equations.get(i).eval();
+            }
         }
         return residuals;
     }
@@ -199,14 +190,15 @@ public final class WlsProblem {
     }
 
     /**
-     * Builds W^(1/2) H^T over the unknowns only, so the gain matrix is this times its transpose.
-     * A new matrix each time: a dense matrix iterates non-zero values only, so its element indices
-     * shift as derivatives that were zero at a flat start become non-zero.
+     * Builds W^(1/2) H^T restricted to the unknowns. The gain matrix is this matrix times its
+     * transpose. A new matrix is built at each call. The reason is that a dense matrix iterates only
+     * over its non-zero values, so the position of an element in that iteration changes when a
+     * derivative that was zero at a flat start becomes non-zero.
      *
      * @param transposedJacobian H^T, as {@code JacobianMatrix} holds it
-     * @param withCurrents       whether current magnitude measurements take part; their columns are
-     *                           left empty otherwise
-     * @return the scaled matrix and whether every derivative in it was a finite number
+     * @param withCurrents       whether current magnitude measurements are included. When they are not,
+     *                           their columns are left empty, like those of the excluded measurements
+     * @return the scaled matrix, and whether every derivative in it is a finite number
      */
     public ScaledJacobian scaleJacobian(Matrix transposedJacobian, boolean withCurrents) {
         // a sparse matrix must be filled column by column, which is the order this iterates in
@@ -214,7 +206,7 @@ public final class WlsProblem {
         boolean[] finite = {true};
         transposedJacobian.iterateNonZeroValue((row, column, value) -> {
             int gainColumn = rowToColumn[row];
-            if (gainColumn >= 0 && (withCurrents || !current[column])) {
+            if (gainColumn >= 0 && sqrtWeight[column] > 0 && (withCurrents || !current[column])) {
                 finite[0] &= Double.isFinite(value);
                 // set, not add: only set fills in the start of a skipped (empty) column
                 scaled.set(gainColumn, column, value * sqrtWeight[column]);
@@ -224,8 +216,8 @@ public final class WlsProblem {
     }
 
     /**
-     * H^T W (z - h(x)), formed against a scaled Jacobian, whose columns already carry sqrt(w).
-     * A measurement whose column the scaled Jacobian leaves empty contributes nothing.
+     * Computes H^T W (z - h(x)) from a scaled Jacobian, whose columns are already multiplied by
+     * sqrt(w). A measurement whose column is empty in the scaled Jacobian contributes nothing.
      */
     public double[] projectResiduals(Matrix scaledJacobian, double[] residuals) {
         double[] residualPerQuantity = new double[sqrtWeight.length];
@@ -233,7 +225,9 @@ public final class WlsProblem {
             residualPerQuantity[equations.get(i).getColumn()] += weights[i] * residuals[i];
         }
         for (int column = 0; column < residualPerQuantity.length; column++) {
-            residualPerQuantity[column] /= sqrtWeight[column];
+            if (sqrtWeight[column] > 0) {
+                residualPerQuantity[column] /= sqrtWeight[column];
+            }
         }
         double[] projection = new double[unknownCount];
         scaledJacobian.iterateNonZeroValue((row, column, value) ->
@@ -250,45 +244,5 @@ public final class WlsProblem {
             }
         }
         equationSystem.getStateVector().set(x);
-    }
-
-    /**
-     * A bus whose angle is an unknown that no measurement ties to a reference bus. Measurements couple the
-     * buses whose variables they share. A coupled group without a reference bus can shift all its
-     * angles together without changing any measurement, which makes the gain matrix singular. Round-off
-     * can let a numerical factorization of it succeed anyway, so this method detects the case
-     * before any factorization, from which measurements share variables.
-     */
-    public Optional<LfBus> findBusWithUnpinnedAngle() {
-        int[] group = new int[network.getBuses().size()];
-        Arrays.setAll(group, i -> i);
-        for (Equation<AcVariableType, AcEquationType> equation : equations) {
-            int first = -1;
-            for (Variable<AcVariableType> variable : equation.getTermsByVariable().keySet()) {
-                int bus = groupOf(group, variable.getElementNum());
-                if (first < 0) {
-                    first = bus;
-                } else {
-                    group[bus] = first;
-                }
-            }
-        }
-        boolean[] pinned = new boolean[group.length];
-        for (LfBus bus : network.getBuses()) {
-            if (bus.isReference() && angleRow(bus) >= 0) {
-                pinned[groupOf(group, bus.getNum())] = true;
-            }
-        }
-        return network.getBuses().stream()
-                .filter(bus -> angleRow(bus) >= 0 && !pinned[groupOf(group, bus.getNum())])
-                .findFirst();
-    }
-
-    private static int groupOf(int[] group, int bus) {
-        int root = bus;
-        while (group[root] != root) {
-            root = group[root];
-        }
-        return root;
     }
 }

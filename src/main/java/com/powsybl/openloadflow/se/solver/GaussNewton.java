@@ -93,9 +93,8 @@ public class GaussNewton implements WlsSolver {
             try (GainFactorization gain = gainFactorizationFactory.factorize(scaledJacobian.matrix())) {
                 gain.solve(increment); // solves in place: increment now holds dx
             } catch (MatrixException e) {
-                return new WlsSolverResult(WlsSolverStatus.SINGULAR_GAIN_MATRIX, "The gain matrix could not be"
-                        + " factorized, which happens when the measurement set does not determine the state: "
-                        + e.getMessage(), iteration);
+                return new WlsSolverResult(WlsSolverStatus.SINGULAR_GAIN_MATRIX,
+                        "The gain matrix could not be factorized: " + e.getMessage(), iteration);
             }
 
             double maxIncrement = 0;

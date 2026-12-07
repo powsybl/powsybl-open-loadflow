@@ -73,8 +73,53 @@ public final class StateEstimationReports {
                 .add();
     }
 
-    public static void reportStateEstimationCompleteWithSuccess(ReportNode reportNode, String status, int iterationCount) {
+    public static ReportNode reportObservability(ReportNode reportNode, int observableBusCount, int busCount, int observableIslandCount,
+                                                 int unobservableBranchCount, boolean fullyObservable) {
+        return reportNode.newReportNode()
+                .withMessageTemplate("olf.stateEstimationObservability")
+                .withUntypedValue("observableBusCount", observableBusCount)
+                .withUntypedValue("busCount", busCount)
+                .withUntypedValue("observableIslandCount", observableIslandCount)
+                .withUntypedValue("unobservableBranchCount", unobservableBranchCount)
+                .withSeverity(fullyObservable ? TypedValue.INFO_SEVERITY : TypedValue.WARN_SEVERITY)
+                .add();
+    }
+
+    public static void reportMeasurementsNotUsed(ReportNode reportNode, int count) {
         reportNode.newReportNode()
+                .withMessageTemplate("olf.stateEstimationMeasurementsNotUsed")
+                .withUntypedValue(COUNT, count)
+                .withSeverity(TypedValue.WARN_SEVERITY)
+                .add();
+    }
+
+    public static void reportIslandNotEstimated(ReportNode reportNode, int islandNumber, int busCount, String status, String statusText) {
+        ReportNode islandNode = reportNode.newReportNode()
+                .withMessageTemplate("olf.stateEstimationIslandNotEstimated")
+                .withUntypedValue("islandNumber", islandNumber)
+                .withUntypedValue("busCount", busCount)
+                .withUntypedValue(STATUS, status)
+                .withSeverity(TypedValue.WARN_SEVERITY)
+                .add();
+        if (!statusText.isEmpty()) {
+            islandNode.newReportNode()
+                    .withMessageTemplate("olf.stateEstimationStatusText")
+                    .withUntypedValue("statusText", statusText)
+                    .withSeverity(TypedValue.WARN_SEVERITY)
+                    .add();
+        }
+    }
+
+    public static ReportNode reportSynchronousComponent(ReportNode reportNode, int synchronousComponentNumber) {
+        return reportNode.newReportNode()
+                .withMessageTemplate("olf.stateEstimationSynchronousComponent")
+                .withUntypedValue("synchronousComponentNumber", synchronousComponentNumber)
+                .withSeverity(TypedValue.INFO_SEVERITY)
+                .add();
+    }
+
+    public static ReportNode reportStateEstimationCompleteWithSuccess(ReportNode reportNode, String status, int iterationCount) {
+        return reportNode.newReportNode()
                 .withMessageTemplate("olf.stateEstimationCompleteWithSuccess")
                 .withUntypedValue(STATUS, status)
                 .withUntypedValue(ITERATION_COUNT, iterationCount)
@@ -82,7 +127,7 @@ public final class StateEstimationReports {
                 .add();
     }
 
-    public static void reportStateEstimationCompleteWithError(ReportNode reportNode, String status, int iterationCount, String statusText) {
+    public static ReportNode reportStateEstimationCompleteWithError(ReportNode reportNode, String status, int iterationCount, String statusText) {
         ReportNode errorNode = reportNode.newReportNode()
                 .withMessageTemplate("olf.stateEstimationCompleteWithError")
                 .withUntypedValue(STATUS, status)
@@ -96,5 +141,6 @@ public final class StateEstimationReports {
                     .withSeverity(TypedValue.ERROR_SEVERITY)
                     .add();
         }
+        return errorNode;
     }
 }

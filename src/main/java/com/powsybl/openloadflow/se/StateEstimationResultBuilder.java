@@ -35,6 +35,7 @@ import com.powsybl.stateestimation.StateEstimationResultImpl.ThreeWindingsTransf
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -46,10 +47,8 @@ import java.util.Objects;
  * The results are identified by the IIDM equipment that the elements of an {@code LfNetwork}
  * represent.
  *
- * <p>For a network whose status is not {@code ESTIMATED}, only the component results are added,
- * because the state at which its iteration stopped is not an estimate. A network whose measurements
- * determine the state at only some of its buses is recorded as {@code UNOBSERVABLE} and handled the
- * same way.</p>
+ * <p>For a synchronous component whose status is not {@code ESTIMATED}, only the component result
+ * is added, because the result of the estimator contains no island of such a component.</p>
  *
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
  */
@@ -88,34 +87,12 @@ final class StateEstimationResultBuilder {
      * @param lfNetwork the network that was estimated
      * @param measurements the measurements it was estimated from
      * @param result the result of the estimation
-     * @return the component result of the first synchronous component of the network. Its other
-     *         synchronous components have the same status and status text
      */
-    ComponentResult add(LfNetwork lfNetwork, List<LfMeasurement> measurements, WlsResult result) {
-        int busCount = 0;
-        int undetermined = 0;
-        for (WlsResult.BusResult bus : result.getBusResults()) {
-            if (!lfNetwork.getBusById(bus.busId()).isFictitious()) {
-                busCount++;
-                if (Double.isNaN(bus.v()) || Double.isNaN(bus.angle())) {
-                    undetermined++;
-                }
-            }
-        }
-        boolean partial = result.isConverged() && undetermined > 0;
-        Status status = partial ? Status.UNOBSERVABLE : result.getStatus();
-        String statusText = partial
-                ? "The measurements leave " + undetermined + " of " + busCount + " buses undetermined"
-                : result.getStatusText();
-
-        int first = componentResults.size();
-        addComponentResults(lfNetwork, measurements, result, status, statusText);
-        if (status == Status.ESTIMATED) {
-            addBusResults(lfNetwork, result);
-            addBranchResults(lfNetwork, result);
-            addMeasurementResults(result);
-        }
-        return componentResults.get(first);
+    void add(LfNetwork lfNetwork, List<LfMeasurement> measurements, WlsResult result) {
+        addComponentResults(lfNetwork, measurements, result);
+        addBusResults(lfNetwork, result);
+        addBranchResults(lfNetwork, result);
+        addMeasurementResults(result);
     }
 
     StateEstimationResult build(String variantId) {
@@ -125,21 +102,56 @@ final class StateEstimationResultBuilder {
 
     /**
      * An {@code LfNetwork} holds several synchronous components when detailed DC equipment connects
-     * them. They are solved together, so they have the same status and iteration count. Each measurement
-     * belongs to one synchronous component, so each component has its own objective function value.
+     * them. The {@code WlsResult} holds the status, the status text and the iteration count of each
+     * of them. Each measurement belongs to one synchronous component, so each component also has
+     * its own objective function value.
      */
-    private void addComponentResults(LfNetwork lfNetwork, List<LfMeasurement> measurements, WlsResult result,
-                                     Status status, String statusText) {
+    private void addComponentResults(LfNetwork lfNetwork, List<LfMeasurement> measurements, WlsResult result) {
         Map<Integer, Double> objective = new HashMap<>();
-        for (int i = 0; i < measurements.size(); i++) {
-            objective.merge(synchronousComponentOf(measurements.get(i).element()),
-                    result.getMeasurementResults().get(i).weightedSquaredResidual(), Double::sum);
+        for (WlsResult.MeasurementResult measurement : result.getMeasurementResults()) {
+            objective.merge(synchronousComponentOf(measurements.get(measurement.measurementIndex()).element()),
+                    measurement.weightedSquaredResidual(), Double::sum);
         }
-        for (LfSynchronousNetwork synchronousNetwork : lfNetwork.getSynchronousNetworks()) {
-            componentResults.add(new ComponentResultImpl(status, statusText,
-                    result.getIterationCount(), List.of(synchronousNetwork.getReferenceBus().getId()),
-                    objective.getOrDefault(synchronousNetwork.getNumSC(), 0.0)));
+        for (WlsResult.SynchronousComponentResult componentResult : result.getSynchronousComponentResults()) {
+            int numSC = componentResult.synchronousComponentNumber();
+            LfSynchronousNetwork synchronousNetwork = lfNetwork.getSynchronousNetworks().stream()
+                    .filter(candidate -> candidate.getNumSC() == numSC)
+                    .findFirst()
+                    .orElseThrow();
+            componentResults.add(new ComponentResultImpl(componentResult.status(), buildStatusText(result, componentResult),
+                    componentResult.iterationCount(), collectReferenceBusIds(lfNetwork, synchronousNetwork, result),
+                    objective.getOrDefault(numSC, 0.0)));
         }
+    }
+
+    /**
+     * Builds the status text of a component. For a component that is {@code ESTIMATED} in a network
+     * that is not fully observable, the text starts with the observability summary.
+     */
+    private static String buildStatusText(WlsResult result, WlsResult.SynchronousComponentResult componentResult) {
+        LfObservabilityResult observability = result.getObservability();
+        if (componentResult.status() != Status.ESTIMATED || observability.isFullyObservable()) {
+            return componentResult.statusText();
+        }
+        return componentResult.statusText().isEmpty()
+                ? observability.getSummary()
+                : observability.getSummary() + ". " + componentResult.statusText();
+    }
+
+    /**
+     * The reference buses of the islands of a synchronous component that the result contains, by
+     * decreasing number of buses of their island, then by island number. Without such an island, the
+     * reference bus of the component in the {@code LfNetwork}.
+     */
+    private static List<String> collectReferenceBusIds(LfNetwork lfNetwork, LfSynchronousNetwork synchronousNetwork, WlsResult result) {
+        List<String> referenceBusIds = result.getReferenceBusIds().stream()
+                .filter(busId -> lfNetwork.getBusById(busId).getNumSC() == synchronousNetwork.getNumSC())
+                .map(busId -> result.getObservability().getIsland(busId).orElseThrow())
+                .sorted(Comparator.comparingInt(LfObservabilityResult.Island::busCount).reversed()
+                        .thenComparingInt(LfObservabilityResult.Island::number))
+                .map(LfObservabilityResult.Island::referenceBusId)
+                .toList();
+        return referenceBusIds.isEmpty() ? List.of(synchronousNetwork.getReferenceBus().getId()) : referenceBusIds;
     }
 
     private static int synchronousComponentOf(LfElement element) {

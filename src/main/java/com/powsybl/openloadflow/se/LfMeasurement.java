@@ -27,7 +27,7 @@ import java.util.Set;
  *
  * @param type     what is measured, and at which side for a branch quantity
  * @param element  the bus or branch the measurement is on
- * @param valuePu  the measurement, per unit
+ * @param valuePu  the measurement, per unit; a finite number
  * @param sigmaPu  the standard deviation of the measurement, per unit; strictly positive
  * @param sourceMeasurementIds the IIDM measurements behind this measurement; several if they were summed
  *                             or merged, empty for a pseudo-measurement or a measurement without an id

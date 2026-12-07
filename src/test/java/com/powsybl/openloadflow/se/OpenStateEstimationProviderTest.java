@@ -15,10 +15,12 @@ import com.powsybl.iidm.network.BoundaryLine;
 import com.powsybl.iidm.network.Branch;
 import com.powsybl.iidm.network.Bus;
 import com.powsybl.iidm.network.Connectable;
+import com.powsybl.iidm.network.Injection;
 import com.powsybl.iidm.network.Network;
 import com.powsybl.iidm.network.ShuntCompensator;
 import com.powsybl.iidm.network.Terminal;
 import com.powsybl.iidm.network.ThreeWindingsTransformer;
+import com.powsybl.iidm.network.TwoWindingsTransformer;
 import com.powsybl.iidm.network.extensions.Measurement;
 import com.powsybl.iidm.network.extensions.Measurements;
 import com.powsybl.iidm.network.test.BoundaryLineNetworkFactory;
@@ -42,8 +44,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletionException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -297,30 +301,84 @@ class OpenStateEstimationProviderTest {
     }
 
     @Test
-    void callsANetworkMeteredAtOnlySomeOfItsBusesUnobservable() {
-        Network partlyMetered = IeeeCdfNetworkFactory.create14();
-        TestMeasurements.addFromLoadFlow(partlyMetered);
-        String referenceBusId = runner.estimate(partlyMetered, new StateEstimationParameters())
+    void appliesTheUnobservablePolicyToANetworkThatIsNotFullyObservable() {
+        Network notFullyObservable = IeeeCdfNetworkFactory.create14();
+        TestMeasurements.addFromLoadFlow(notFullyObservable);
+        String referenceBusId = runner.estimate(notFullyObservable, new StateEstimationParameters())
                 .getComponentResults().get(0).getReferenceBusIds().get(0);
-        // keep the meters of the equipment at the reference bus and take every other one out
-        for (Connectable<?> connectable : partlyMetered.getConnectables()) {
-            List<? extends Terminal> terminals = connectable.getTerminals();
-            if (terminals.stream().noneMatch(terminal -> terminal.getBusView().getBus().getId().equals(referenceBusId))) {
-                Measurements<?> measurements = (Measurements<?>) connectable.getExtensionByName(Measurements.NAME);
-                measurements.getMeasurements().forEach(measurement -> measurement.setValid(false));
-            }
-        }
+        keepOnlyTheMeasurementsAt(notFullyObservable, referenceBusId);
         StateEstimationParameters parameters = new StateEstimationParameters().setZeroInjectionMode(ZeroInjectionMode.IGNORED);
 
-        StateEstimationResult result = runner.estimate(partlyMetered, parameters);
+        StateEstimationResult result = runner.estimate(notFullyObservable, parameters);
 
         ComponentResult component = result.getComponentResults().get(0);
-        assertEquals(ComponentResult.Status.UNOBSERVABLE, component.getStatus(), "its observable part is not estimated on its own");
-        assertTrue(component.getStatusText().contains("of 14 buses undetermined"), component.getStatusText());
-        assertTrue(result.getBusResults().isEmpty() && result.getMeasurementResults().isEmpty());
+        assertEquals(ComponentResult.Status.ESTIMATED, component.getStatus(), component.getStatusText());
+        assertTrue(component.getStatusText().contains("3 of 14 buses are observable"), component.getStatusText());
+        assertEquals(List.of(referenceBusId), component.getReferenceBusIds());
+        assertEquals(3, result.getBusResults().size(), "only the buses of the observable island are in the result");
+        assertFalse(result.getMeasurementResults().isEmpty());
+
+        parameters.setUnobservablePolicy(UnobservablePolicy.SKIP_COMPONENT);
+        StateEstimationResult skipped = runner.estimate(notFullyObservable, parameters);
+        assertEquals(ComponentResult.Status.UNOBSERVABLE, skipped.getComponentResults().get(0).getStatus());
+        assertTrue(skipped.getBusResults().isEmpty() && skipped.getMeasurementResults().isEmpty());
+
         parameters.setUnobservablePolicy(UnobservablePolicy.THROW);
         assertInstanceOf(PowsyblException.class,
-                assertThrows(CompletionException.class, () -> runner.estimate(partlyMetered, parameters)).getCause());
+                assertThrows(CompletionException.class, () -> runner.estimate(notFullyObservable, parameters)).getCause());
+    }
+
+    @Test
+    void estimatesTwoIslandsAndListsTheReferenceBusOfEach() {
+        Network twoIslandNetwork = IeeeCdfNetworkFactory.create14();
+        TestMeasurements.addFromLoadFlow(twoIslandNetwork);
+        splitAtTheTransformers(twoIslandNetwork);
+        StateEstimationParameters parameters = new StateEstimationParameters().setZeroInjectionMode(ZeroInjectionMode.IGNORED);
+
+        StateEstimationResult result = runner.estimate(twoIslandNetwork, parameters);
+
+        ComponentResult component = result.getComponentResults().get(0);
+        assertEquals(ComponentResult.Status.ESTIMATED, component.getStatus(), component.getStatusText());
+        assertEquals(14, result.getBusResults().size(), "every bus is in one of the two islands");
+        assertTrue(component.getStatusText().contains("2 observable islands"), component.getStatusText());
+        assertEquals(List.of("VL6_0", "VL1_0"), component.getReferenceBusIds(),
+                "each of the two islands has its own reference bus, and the one of the island with 9 buses comes first");
+        assertEquals(twoIslandNetwork.getBranchCount() - twoIslandNetwork.getTwoWindingsTransformerCount(), result.getBranchResults().size(),
+                "the transformers between the two islands have no result");
+    }
+
+    /** Keeps the measurements of the equipment connected to this bus and invalidates every other measurement. */
+    private static void keepOnlyTheMeasurementsAt(Network network, String busId) {
+        for (Connectable<?> connectable : network.getConnectables()) {
+            List<? extends Terminal> terminals = connectable.getTerminals();
+            if (terminals.stream().noneMatch(terminal -> terminal.getBusView().getBus().getId().equals(busId))) {
+                invalidateMeasurements(connectable);
+            }
+        }
+    }
+
+    /**
+     * Invalidates the measurements on the transformers and on the injections at their ends. No measurement
+     * then relates the high voltage buses of the 14 bus network to its low voltage buses.
+     */
+    private static void splitAtTheTransformers(Network network) {
+        Set<String> busesAtATransformer = new HashSet<>();
+        for (TwoWindingsTransformer transformer : network.getTwoWindingsTransformers()) {
+            invalidateMeasurements(transformer);
+            transformer.getTerminals().forEach(terminal -> busesAtATransformer.add(terminal.getBusView().getBus().getId()));
+        }
+        for (Connectable<?> connectable : network.getConnectables()) {
+            if (connectable instanceof Injection<?> injection && busesAtATransformer.contains(injection.getTerminal().getBusView().getBus().getId())) {
+                invalidateMeasurements(connectable);
+            }
+        }
+    }
+
+    private static void invalidateMeasurements(Connectable<?> connectable) {
+        Measurements<?> measurements = (Measurements<?>) connectable.getExtensionByName(Measurements.NAME);
+        if (measurements != null) {
+            measurements.getMeasurements().forEach(measurement -> measurement.setValid(false));
+        }
     }
 
     @Test
@@ -392,6 +450,7 @@ class OpenStateEstimationProviderTest {
                             43 measurement(s) merged as duplicates
                             5 IIDM measurement(s) summed with another one into a bus injection
                             2 zero injection pseudo-measurement(s) added
+                         14 of 14 bus(es) observable, in 1 observable island(s). 0 branch(es) unobservable
                          Voltage initialization with method Uniform Values
                          State estimation completed successfully (status=ESTIMATED, iterationCount=4)
                 """, reportNode);
@@ -421,9 +480,154 @@ class OpenStateEstimationProviderTest {
                             Slack bus: VL1_0
                          + 2 measurement(s) built from 0 IIDM measurement(s)
                             2 zero injection pseudo-measurement(s) added
+                         + 0 of 14 bus(es) observable, in 0 observable island(s). 20 branch(es) unobservable
+                            2 measurement(s) not used: outside the observable islands, or dependent on the flow of an unobservable branch
                          Voltage initialization with method Uniform Values
-                         + State estimation completed with error (status=UNOBSERVABLE, iterationCount=0)
-                            No measurement ties the voltage angle at bus VL4_0 to an angle reference bus, so it is determined only up to an arbitrary shift
+                         State estimation completed with error (status=UNOBSERVABLE, iterationCount=0)
+                """, reportNode);
+    }
+
+    private static ReportNode newReportNode() {
+        return ReportNode.newRootReportNode()
+                .withResourceBundles(StateEstimationReportResourceBundle.BASE_NAME, PowsyblTestReportResourceBundle.TEST_BASE_NAME)
+                .withMessageTemplate("testReport")
+                .build();
+    }
+
+    /**
+     * Splits the 14 bus network into an island of 5 buses and an island of 9 buses. Bus 8 is in the
+     * island of 9 buses. After this method, the flows at the other end of its line are the only
+     * measurements that depend on the state of bus 8, and a wrong reactive flow gives it a voltage of
+     * 0.27 per unit.
+     */
+    private static void splitAndGiveBus8AnUnrealisticVoltage(Network network) {
+        splitAtTheTransformers(network);
+        invalidateMeasurements(network.getGenerator("B8-G"));
+        for (String measurementId : List.of("L7-8-1_P2", "L7-8-1_Q2", "L7-8-1_V2")) {
+            measurement(network, "L7-8-1", measurementId).setValid(false);
+        }
+        measurement(network, "L7-8-1", "L7-8-1_Q1").setValue(800);
+    }
+
+    @Test
+    void returnsAnEmptyResultWhenTheIslandWithTheMostBusesIsNotEstimated() {
+        splitAndGiveBus8AnUnrealisticVoltage(network);
+        StateEstimationParameters parameters = new StateEstimationParameters().setZeroInjectionMode(ZeroInjectionMode.IGNORED);
+
+        StateEstimationResult result = runner.estimate(network, parameters);
+
+        ComponentResult component = result.getComponentResults().get(0);
+        assertEquals(ComponentResult.Status.FAILED, component.getStatus());
+        assertTrue(component.getStatusText().contains("The result contains no island of this synchronous component"), component.getStatusText());
+        assertTrue(result.getBusResults().isEmpty() && result.getBranchResults().isEmpty() && result.getMeasurementResults().isEmpty());
+    }
+
+    @Test
+    void appliesTheRealisticVoltageRangeOfTheParameters() {
+        splitAndGiveBus8AnUnrealisticVoltage(network);
+        StateEstimationParameters parameters = new StateEstimationParameters().setZeroInjectionMode(ZeroInjectionMode.IGNORED);
+        OpenStateEstimationParameters.create(parameters).setMinRealisticVoltage(0.2);
+
+        StateEstimationResult result = runner.estimate(network, parameters);
+
+        assertEquals(ComponentResult.Status.ESTIMATED, result.getComponentResults().get(0).getStatus());
+        assertEquals(14, result.getBusResults().size());
+    }
+
+    @Test
+    void writesAnIslandThatIsNotEstimatedToTheReportNodeOfAnEstimatedRun() throws IOException {
+        splitAtTheTransformers(network);
+        // this value makes the iteration on the island of 5 buses overflow
+        measurement(network, "L1-2-1", "L1-2-1_P1").setValue(1e300);
+        ReportNode reportNode = newReportNode();
+        StateEstimationRunParameters runParameters = new StateEstimationRunParameters()
+                .setParameters(new StateEstimationParameters().setZeroInjectionMode(ZeroInjectionMode.IGNORED))
+                .setReportNode(reportNode);
+
+        runner.estimate(network, network.getVariantManager().getWorkingVariantId(), runParameters);
+
+        LoadFlowAssert.assertReportEqualsString("""
+                + Test Report
+                   + State estimation on network 'ieee14cdf'
+                      + Network CC0 SC0
+                         + Network info
+                            Network has 14 buses and 20 branches
+                            Network balance: active generation=272.4 MW, active load=259 MW, reactive generation=0 MVar, reactive load=73.5 MVar
+                            Angle reference bus: VL1_0
+                            Slack bus: VL1_0
+                         + 100 measurement(s) built from 171 IIDM measurement(s)
+                            36 IIDM measurement(s) ignored: flagged invalid
+                            31 measurement(s) merged as duplicates
+                            4 IIDM measurement(s) summed with another one into a bus injection
+                         14 of 14 bus(es) observable, in 2 observable island(s). 3 branch(es) unobservable
+                         Voltage initialization with method Uniform Values
+                         + State estimation completed successfully (status=ESTIMATED, iterationCount=4)
+                            + Observable island 1 with 5 bus(es) is not estimated (status=FAILED)
+                               The weighted sum of squared residuals is not a finite number, so the iteration cannot continue
+                """, reportNode);
+    }
+
+    @Test
+    void writesAFailedRunWithTheIslandThatIsNotEstimatedToTheReportNode() throws IOException {
+        splitAndGiveBus8AnUnrealisticVoltage(network);
+        ReportNode reportNode = newReportNode();
+        StateEstimationRunParameters runParameters = new StateEstimationRunParameters()
+                .setParameters(new StateEstimationParameters().setZeroInjectionMode(ZeroInjectionMode.IGNORED))
+                .setReportNode(reportNode);
+
+        runner.estimate(network, network.getVariantManager().getWorkingVariantId(), runParameters);
+
+        LoadFlowAssert.assertReportEqualsString("""
+                + Test Report
+                   + State estimation on network 'ieee14cdf'
+                      + Network CC0 SC0
+                         + Network info
+                            Network has 14 buses and 20 branches
+                            Network balance: active generation=272.4 MW, active load=259 MW, reactive generation=0 MVar, reactive load=73.5 MVar
+                            Angle reference bus: VL1_0
+                            Slack bus: VL1_0
+                         + 95 measurement(s) built from 171 IIDM measurement(s)
+                            42 IIDM measurement(s) ignored: flagged invalid
+                            30 measurement(s) merged as duplicates
+                            4 IIDM measurement(s) summed with another one into a bus injection
+                         14 of 14 bus(es) observable, in 2 observable island(s). 3 branch(es) unobservable
+                         Voltage initialization with method Uniform Values
+                         + State estimation completed with error (status=FAILED, iterationCount=6)
+                            + Observable island 2 with 9 bus(es) is not estimated (status=FAILED)
+                               The iteration converged to a state with 1 voltage magnitude outside the realistic range from 0.5 to 2.0 per unit: VL8_0 (0.266)
+                """, reportNode);
+    }
+
+    @Test
+    void writesTheObservabilityToTheReportNodeBeforeItThrowsUnderTheThrowPolicy() throws IOException {
+        keepOnlyTheMeasurementsAt(network, "VL1_0");
+        // without a voltage measurement, this flow makes no bus observable
+        measurement(network, "L9-10-1", "L9-10-1_P1").setValid(true);
+        ReportNode reportNode = newReportNode();
+        StateEstimationRunParameters runParameters = new StateEstimationRunParameters()
+                .setParameters(new StateEstimationParameters()
+                        .setZeroInjectionMode(ZeroInjectionMode.IGNORED)
+                        .setUnobservablePolicy(UnobservablePolicy.THROW))
+                .setReportNode(reportNode);
+        String variantId = network.getVariantManager().getWorkingVariantId();
+
+        assertThrows(CompletionException.class, () -> runner.estimate(network, variantId, runParameters));
+
+        LoadFlowAssert.assertReportEqualsString("""
+                + Test Report
+                   + State estimation on network 'ieee14cdf'
+                      + Network CC0 SC0
+                         + Network info
+                            Network has 14 buses and 20 branches
+                            Network balance: active generation=272.4 MW, active load=259 MW, reactive generation=0 MVar, reactive load=73.5 MVar
+                            Angle reference bus: VL1_0
+                            Slack bus: VL1_0
+                         + 14 measurement(s) built from 171 IIDM measurement(s)
+                            155 IIDM measurement(s) ignored: flagged invalid
+                            2 measurement(s) merged as duplicates
+                         + 3 of 14 bus(es) observable, in 1 observable island(s). 17 branch(es) unobservable
+                            1 measurement(s) not used: outside the observable islands, or dependent on the flow of an unobservable branch
+                         Voltage initialization with method Uniform Values
                 """, reportNode);
     }
 
@@ -437,10 +641,71 @@ class OpenStateEstimationProviderTest {
         assertFalse(runner.checkParameters(runParameters));
         CompletionException thrown = assertThrows(CompletionException.class, () -> runner.estimate(network, parameters));
         assertInstanceOf(IllegalArgumentException.class, thrown.getCause());
+
+        StateEstimationParameters emptyRange = new StateEstimationParameters();
+        OpenStateEstimationParameters.create(emptyRange).setMinRealisticVoltage(3);
+        assertFalse(runner.checkParameters(new StateEstimationRunParameters().setParameters(emptyRange)),
+                "the highest realistic voltage of 2 per unit is below the lowest one");
+        thrown = assertThrows(CompletionException.class, () -> runner.estimate(network, emptyRange));
+        assertInstanceOf(IllegalArgumentException.class, thrown.getCause());
+    }
+
+    /** A network with two synchronous components that are connected by detailed DC equipment and loaded as one {@code LfNetwork}. */
+    private static Network solvedAcDcNetworkWithTwoSynchronousComponents() {
+        Network acDcNetwork = AcDcNetworkFactory.createAcDcNetworkWithAcSubNetworks();
+        LoadFlowParameters loadFlowParameters = new LoadFlowParameters();
+        OpenLoadFlowParameters.create(loadFlowParameters).setAcDcNetwork(true);
+        TestMeasurements.addFromLoadFlow(acDcNetwork, loadFlowParameters);
+        return acDcNetwork;
+    }
+
+    private static ComponentResult componentWithReferenceBus(StateEstimationResult result, String busId) {
+        return result.getComponentResults().stream().filter(component -> component.getReferenceBusIds().contains(busId)).findFirst().orElseThrow();
     }
 
     @Test
-    void refusesTheOperationsItDoesNotImplement() {
+    void givesASynchronousComponentWithoutObservableIslandItsOwnStatus() throws IOException {
+        Network acDcNetwork = solvedAcDcNetworkWithTwoSynchronousComponents();
+        // the synchronous component of bus vl5_0 has no valid measurement after this
+        for (Connectable<?> connectable : acDcNetwork.getConnectables()) {
+            if (connectable.getTerminals().stream().anyMatch(terminal -> terminal.getBusView().getBus() != null
+                    && terminal.getBusView().getBus().getId().equals("vl5_0"))) {
+                invalidateMeasurements(connectable);
+            }
+        }
+        ReportNode reportNode = newReportNode();
+        StateEstimationRunParameters runParameters = new StateEstimationRunParameters()
+                .setParameters(new StateEstimationParameters().setZeroInjectionMode(ZeroInjectionMode.IGNORED))
+                .setReportNode(reportNode);
+
+        StateEstimationResult result = runner.estimate(acDcNetwork, acDcNetwork.getVariantManager().getWorkingVariantId(), runParameters);
+
+        assertEquals(ComponentResult.Status.UNOBSERVABLE, componentWithReferenceBus(result, "vl5_0").getStatus());
+        assertEquals(1, result.getComponentResults().stream().filter(component -> component.getStatus() != ComponentResult.Status.ESTIMATED).count(),
+                "the other synchronous components are estimated");
+        assertEquals(StateEstimationResult.Status.PARTIALLY_ESTIMATED, result.getStatus());
+        assertFalse(result.getBusResults().isEmpty());
+        assertTrue(result.getBusResults().stream().noneMatch(bus -> bus.getBusId().equals("vl5_0")));
+        LoadFlowAssert.assertReportContains("Synchronous component \\d+", reportNode);
+    }
+
+    @Test
+    void estimatesASynchronousComponentWhenTheEstimationOfAnotherOneFails() {
+        Network acDcNetwork = solvedAcDcNetworkWithTwoSynchronousComponents();
+        // this value makes the iteration on the other synchronous component overflow
+        measurement(acDcNetwork, "l12", "l12_P1").setValue(1e300);
+        StateEstimationParameters parameters = new StateEstimationParameters().setZeroInjectionMode(ZeroInjectionMode.IGNORED);
+
+        StateEstimationResult result = runner.estimate(acDcNetwork, parameters);
+
+        assertEquals(ComponentResult.Status.ESTIMATED, componentWithReferenceBus(result, "vl5_0").getStatus());
+        assertEquals(1, result.getComponentResults().stream().filter(component -> component.getStatus() == ComponentResult.Status.FAILED).count());
+        assertEquals(StateEstimationResult.Status.PARTIALLY_ESTIMATED, result.getStatus());
+        assertTrue(result.getBusResults().stream().anyMatch(bus -> bus.getBusId().equals("vl5_0")));
+    }
+
+    @Test
+    void throwsForTheOperationsThatAreNotImplemented() {
         StateEstimationResult result = runner.estimate(network, new StateEstimationParameters());
 
         assertThrows(UnsupportedOperationException.class, () -> runner.analyseObservability(network));

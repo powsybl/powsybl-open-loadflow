@@ -16,8 +16,10 @@ import java.util.Objects;
 /**
  * The outcome of estimating one {@link com.powsybl.openloadflow.network.LfNetwork}.
  *
- * <p>One {@code LfNetwork} is one connected component, which a DC link can split into several
- * synchronous components, each with its own angle reference.</p>
+ * <p>The network is estimated one observable island at a time, see {@link LfObservabilityResult}. An
+ * island is <em>estimated</em> when its iteration converged and its voltage magnitudes are realistic.
+ * The result contains the estimated islands of each synchronous component whose status is
+ * {@code ESTIMATED}, see {@link SynchronousComponentResult}.</p>
  *
  * <p>Identifiers are IIDM identifiers and quantities are in the units IIDM uses, not the per unit
  * and radians the solver works in, so that a caller publishing these results has nothing to
@@ -27,17 +29,17 @@ import java.util.Objects;
  */
 public final class WlsResult {
 
-    private final Status status;
-
-    private final String statusText;
-
-    private final int iterationCount;
+    private final List<SynchronousComponentResult> synchronousComponentResults;
 
     private final List<String> referenceBusIds;
 
     private final double objectiveFunctionValue;
 
     private final int degreesOfFreedom;
+
+    private final LfObservabilityResult observability;
+
+    private final List<IslandResult> islandResults;
 
     private final List<BusResult> busResults;
 
@@ -46,56 +48,62 @@ public final class WlsResult {
     private final List<MeasurementResult> measurementResults;
 
     /**
-     * @param status whether the iteration converged
-     * @param statusText text explaining the status, empty when there is nothing to add
-     * @param iterationCount how many iterations were run
-     * @param referenceBusIds the buses whose angles were held fixed, one per synchronous component
-     * @param objectiveFunctionValue the weighted sum of squared residuals at the solution
-     * @param degreesOfFreedom the measurements in excess of the unknowns
-     * @param busResults the estimated state and the injection it implies, one entry per bus
-     * @param branchResults the flows and currents the state implies, one entry per branch connected at both ends
-     * @param measurementResults one entry per measurement, in the order the measurements were given
+     * @param synchronousComponentResults one entry per synchronous component of the network, in their order
+     * @param referenceBusIds the buses whose angles were held fixed, one per island that the result contains
+     * @param objectiveFunctionValue the weighted sum of squared residuals at the final state
+     * @param degreesOfFreedom the number of measurement results minus the number of unknowns
+     * @param observability the result of the observability analysis
+     * @param islandResults one entry per observable island that was solved, in the order of the island numbers
+     * @param busResults one entry per bus of an island that the result contains
+     * @param branchResults one entry per branch inside an island that the result contains
+     * @param measurementResults one entry per measurement used in an island that the result contains, in
+     *                           the order in which the measurements were given
      */
-    public WlsResult(Status status, String statusText, int iterationCount, List<String> referenceBusIds,
-                     double objectiveFunctionValue, int degreesOfFreedom, List<BusResult> busResults,
-                     List<BranchResult> branchResults, List<MeasurementResult> measurementResults) {
-        this.status = Objects.requireNonNull(status);
-        this.statusText = Objects.requireNonNull(statusText);
-        this.iterationCount = iterationCount;
+    public WlsResult(List<SynchronousComponentResult> synchronousComponentResults, List<String> referenceBusIds,
+                     double objectiveFunctionValue, int degreesOfFreedom, LfObservabilityResult observability,
+                     List<IslandResult> islandResults, List<BusResult> busResults, List<BranchResult> branchResults,
+                     List<MeasurementResult> measurementResults) {
+        this.synchronousComponentResults = List.copyOf(Objects.requireNonNull(synchronousComponentResults));
+        if (this.synchronousComponentResults.isEmpty()) {
+            throw new IllegalArgumentException("Expected the result of at least one synchronous component");
+        }
         this.referenceBusIds = List.copyOf(Objects.requireNonNull(referenceBusIds));
         this.objectiveFunctionValue = objectiveFunctionValue;
         this.degreesOfFreedom = degreesOfFreedom;
+        this.observability = Objects.requireNonNull(observability);
+        this.islandResults = List.copyOf(Objects.requireNonNull(islandResults));
         this.busResults = List.copyOf(Objects.requireNonNull(busResults));
         this.branchResults = List.copyOf(Objects.requireNonNull(branchResults));
         this.measurementResults = List.copyOf(Objects.requireNonNull(measurementResults));
     }
 
     /**
-     * {@code UNOBSERVABLE} where the gain matrix is singular, so the measurements leave the state
-     * undetermined, and {@code FAILED} where the iteration diverged or hit a value it cannot use.
+     * One entry per synchronous component of the network. A network has several synchronous
+     * components only when detailed DC equipment connects them.
      */
+    public List<SynchronousComponentResult> getSynchronousComponentResults() {
+        return synchronousComponentResults;
+    }
+
+    /** The status of the first synchronous component. */
     public Status getStatus() {
-        return status;
+        return synchronousComponentResults.get(0).status();
     }
 
-    /** Why the estimation did not succeed; empty when there is nothing to add. */
+    /** The status text of the first synchronous component. */
     public String getStatusText() {
-        return statusText;
+        return synchronousComponentResults.get(0).statusText();
     }
 
-    public boolean isConverged() {
-        return status == Status.ESTIMATED;
-    }
-
+    /** The largest number of iterations run on one island of the first synchronous component. */
     public int getIterationCount() {
-        return iterationCount;
+        return synchronousComponentResults.get(0).iterationCount();
     }
 
     /**
-     * The buses whose voltage angles were held fixed, one per synchronous component. A network
-     * whose AC parts are connected only through DC equipment has several synchronous components.
-     * The angle of a bus is relative to the reference bus of its own component, so the angles of
-     * two buses in different components cannot be compared.
+     * The buses whose voltage angles were held fixed, one per island that the result contains. The
+     * angle of a bus is relative to the reference bus of its own island, so the angles of two buses in
+     * different islands cannot be compared.
      */
     public List<String> getReferenceBusIds() {
         return referenceBusIds;
@@ -106,27 +114,93 @@ public final class WlsResult {
         return objectiveFunctionValue;
     }
 
-    /** Measurements minus unknowns, for the chi-square test. Zero or less leaves nothing to test. */
+    /**
+     * The number of entries in {@link #getMeasurementResults()} minus the number of unknowns, for the
+     * chi-square test. There is nothing to test when it is zero or less.
+     */
     public int getDegreesOfFreedom() {
         return degreesOfFreedom;
     }
 
-    /** The estimated state and the injection it implies, one entry per bus. */
+    /** The result of the observability analysis, whatever the status is. */
+    public LfObservabilityResult getObservability() {
+        return observability;
+    }
+
+    /** One entry per observable island that was solved, in the order of the island numbers. */
+    public List<IslandResult> getIslandResults() {
+        return islandResults;
+    }
+
+    /** One entry per bus of an island that the result contains. */
     public List<BusResult> getBusResults() {
         return busResults;
     }
 
-    /** The flows and currents the estimated state implies, one entry per branch connected at both ends. */
+    /** One entry per branch whose two ends are in the same island, for the islands that the result contains. */
     public List<BranchResult> getBranchResults() {
         return branchResults;
     }
 
     /**
-     * What each meter read against what the estimate says it should, one entry per measurement, in the
-     * order the measurements were given. This is what a bad data detection is run on.
+     * One entry per measurement that is used in an island that the result contains, in the order in
+     * which the measurements were given. {@link MeasurementResult#measurementIndex()} gives the
+     * position of the measurement of an entry.
      */
     public List<MeasurementResult> getMeasurementResults() {
         return measurementResults;
+    }
+
+    /**
+     * The outcome of the estimation of one synchronous component. Its status is the status of its
+     * observable island with the most buses, or of the one with the lower number when two islands have
+     * the same number of buses:
+     * <ul>
+     *   <li>{@code ESTIMATED}: this island is estimated. The result contains every estimated island of
+     *       the component, and some of its other observable islands may not be estimated;</li>
+     *   <li>{@code DID_NOT_CONVERGE} or {@code FAILED}: this island is not estimated, and the result
+     *       contains no island of the component. A singular gain matrix gives {@code FAILED}, because
+     *       the observability analysis has classified the island as observable;</li>
+     *   <li>{@code UNOBSERVABLE}: no island of the component was solved. Either the component has no
+     *       observable island, or it is not fully observable and the policy is
+     *       {@code SKIP_COMPONENT}.</li>
+     * </ul>
+     *
+     * @param synchronousComponentNumber the number of the synchronous component in the {@code LfNetwork}
+     * @param status the status of the component
+     * @param statusText the reason of a status that is not {@code ESTIMATED}, or the number of observable
+     *                   islands that are not estimated. Empty when every observable island is estimated
+     * @param iterationCount the largest number of iterations run on one island of the component
+     */
+    public record SynchronousComponentResult(int synchronousComponentNumber, Status status, String statusText, int iterationCount) {
+
+        public SynchronousComponentResult {
+            Objects.requireNonNull(status);
+            Objects.requireNonNull(statusText);
+        }
+    }
+
+    /**
+     * The outcome of the estimation of one observable island.
+     *
+     * @param islandNumber the number of the island, as in {@link LfObservabilityResult.Island#number()}
+     * @param synchronousComponentNumber the number of the synchronous component that contains the island
+     * @param status {@code ESTIMATED}, {@code DID_NOT_CONVERGE} or {@code FAILED}
+     * @param statusText text explaining the status, empty when there is nothing to add
+     * @param iterationCount the number of iterations run on this island, over both runs when the island
+     *                       was iterated again after a sign change of a voltage magnitude
+     */
+    public record IslandResult(int islandNumber, int synchronousComponentNumber, Status status, String statusText, int iterationCount) {
+
+        public IslandResult {
+            Objects.requireNonNull(status);
+            Objects.requireNonNull(statusText);
+        }
+
+        /** Whether the iteration on this island converged to realistic voltage magnitudes. */
+        public boolean isEstimated() {
+            return status == Status.ESTIMATED;
+        }
     }
 
     /**
@@ -134,11 +208,12 @@ public final class WlsResult {
      *
      * <p>The injection is what the generators, loads and other devices at the bus put into the
      * network together, positive for generation. It is the sum of the flows leaving the bus into
-     * its branches and shunt compensators, so it is {@code NaN} where one of those depends on a
-     * bus no measurement reaches.</p>
+     * its branches and shunt compensators. It is {@code NaN} when one of these branches is unobservable
+     * or leads to a bus outside the islands that the result contains, because the flow of that branch is
+     * then unknown.</p>
      *
-     * <p>A standard deviation is {@code NaN} where the quantity is not an unknown: the angle of a
-     * reference bus is held fixed, and a bus no measurement reaches has no state to estimate.</p>
+     * <p>The standard deviation of the angle is {@code NaN} at a reference bus, where the angle is
+     * held fixed and is not an unknown.</p>
      *
      * @param busId the identifier of the bus
      * @param voltageLevelId the identifier of the voltage level holding the bus
@@ -191,7 +266,8 @@ public final class WlsResult {
      *       the residual is zero and an error in it cannot be detected.</li>
      * </ul>
      *
-     * @param elementId the identifier of the bus or branch the meter sits on
+     * @param measurementIndex the position of the measurement in the list given to the estimator
+     * @param elementId the identifier of the bus or branch of the measurement
      * @param type what the meter reads, and at which side for a branch quantity
      * @param sourceMeasurementIds see {@link LfMeasurement#sourceMeasurementIds()}
      * @param value the measurement, in the unit IIDM uses for the quantity
@@ -207,7 +283,7 @@ public final class WlsResult {
      *                   {@link WlsStateEstimator#MINIMUM_TESTABLE_REDUNDANCY}, or {@code NaN}
      *                   where the gain matrix could not be factorized
      */
-    public record MeasurementResult(String elementId, AcEquationType type,
+    public record MeasurementResult(int measurementIndex, String elementId, AcEquationType type,
                                     List<String> sourceMeasurementIds, double value,
                                     double estimatedValue, double residual, double standardDeviation,
                                     double normalizedResidual, double redundancy) {
@@ -219,10 +295,9 @@ public final class WlsResult {
         }
 
         /**
-         * Whether the estimate reproduces this measurement whatever it says, which is the case when
-         * nothing else determines the quantity it reads. Removing it would leave the network
-         * unobservable, and no error in it can be detected. The residual of such a measurement is
-         * zero by construction, so {@link #normalizedResidual()} is {@code NaN}.
+         * Whether the redundancy of this measurement is zero. The estimate then reproduces the
+         * measurement exactly, an error in it cannot be detected, and {@link #normalizedResidual()} is
+         * {@code NaN}. {@link LfObservabilityResult#isCritical(int)} is another test, and the two can differ.
          */
         public boolean isCritical() {
             return redundancy == 0;

@@ -13,6 +13,7 @@ import com.powsybl.commons.extensions.AbstractExtension;
 import com.powsybl.commons.parameters.Parameter;
 import com.powsybl.commons.parameters.ParameterScope;
 import com.powsybl.commons.parameters.ParameterType;
+import com.powsybl.openloadflow.ac.AcLoadFlowParameters;
 import com.powsybl.openloadflow.se.solver.WlsParameters;
 import com.powsybl.stateestimation.StateEstimationParameters;
 
@@ -23,8 +24,9 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * The parameters of the state estimation that are specific to this implementation. They are the
- * settings of the weighted least squares iteration, see {@link WlsParameters}.
+ * The parameters of the state estimation that are specific to this implementation: the settings
+ * of the weighted least squares iteration, see {@link WlsParameters}, and the range of realistic
+ * voltage magnitudes.
  *
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
  */
@@ -40,7 +42,13 @@ public class OpenStateEstimationParameters extends AbstractExtension<StateEstima
 
     public static final String EXCLUDE_CURRENTS_ON_FIRST_ITERATION_PARAM_NAME = "excludeCurrentsOnFirstIteration";
 
+    public static final String MIN_REALISTIC_VOLTAGE_PARAM_NAME = "minRealisticVoltage";
+
+    public static final String MAX_REALISTIC_VOLTAGE_PARAM_NAME = "maxRealisticVoltage";
+
     public static final String SOLVER_CATEGORY_KEY = "Solver";
+
+    public static final String VOLTAGE_CHECK_CATEGORY_KEY = "VoltageCheck";
 
     public static final List<Parameter> SPECIFIC_PARAMETERS = List.of(
         new Parameter(MAX_ITERATIONS_PARAM_NAME, ParameterType.INTEGER,
@@ -54,11 +62,21 @@ public class OpenStateEstimationParameters extends AbstractExtension<StateEstima
             WlsParameters.DEFAULT_MAX_STEP, ParameterScope.FUNCTIONAL, SOLVER_CATEGORY_KEY),
         new Parameter(EXCLUDE_CURRENTS_ON_FIRST_ITERATION_PARAM_NAME, ParameterType.BOOLEAN,
             "Exclude current magnitude measurements from the first iteration",
-            WlsParameters.DEFAULT_EXCLUDE_CURRENTS_ON_FIRST_ITERATION, ParameterScope.FUNCTIONAL, SOLVER_CATEGORY_KEY)
+            WlsParameters.DEFAULT_EXCLUDE_CURRENTS_ON_FIRST_ITERATION, ParameterScope.FUNCTIONAL, SOLVER_CATEGORY_KEY),
+        new Parameter(MIN_REALISTIC_VOLTAGE_PARAM_NAME, ParameterType.DOUBLE,
+            "Min realistic voltage, per unit",
+            AcLoadFlowParameters.DEFAULT_MIN_REALISTIC_VOLTAGE, ParameterScope.FUNCTIONAL, VOLTAGE_CHECK_CATEGORY_KEY),
+        new Parameter(MAX_REALISTIC_VOLTAGE_PARAM_NAME, ParameterType.DOUBLE,
+            "Max realistic voltage, per unit",
+            AcLoadFlowParameters.DEFAULT_MAX_REALISTIC_VOLTAGE, ParameterScope.FUNCTIONAL, VOLTAGE_CHECK_CATEGORY_KEY)
     );
 
     // the record checks every value, so a setter that builds a new one rejects an invalid value
     private WlsParameters wlsParameters = new WlsParameters();
+
+    private double minRealisticVoltage = AcLoadFlowParameters.DEFAULT_MIN_REALISTIC_VOLTAGE;
+
+    private double maxRealisticVoltage = AcLoadFlowParameters.DEFAULT_MAX_REALISTIC_VOLTAGE;
 
     @Override
     public String getName() {
@@ -111,6 +129,39 @@ public class OpenStateEstimationParameters extends AbstractExtension<StateEstima
         return this;
     }
 
+    public double getMinRealisticVoltage() {
+        return minRealisticVoltage;
+    }
+
+    /**
+     * Sets the lowest voltage magnitude that is realistic, in per unit. An island whose iteration
+     * converges to a voltage magnitude outside the realistic range ends {@code FAILED}.
+     */
+    public OpenStateEstimationParameters setMinRealisticVoltage(double minRealisticVoltage) {
+        this.minRealisticVoltage = checkNotNegative(minRealisticVoltage, MIN_REALISTIC_VOLTAGE_PARAM_NAME);
+        return this;
+    }
+
+    public double getMaxRealisticVoltage() {
+        return maxRealisticVoltage;
+    }
+
+    /**
+     * Sets the highest voltage magnitude that is realistic, in per unit. An estimation throws an
+     * {@code IllegalArgumentException} when it is not above the lowest one.
+     */
+    public OpenStateEstimationParameters setMaxRealisticVoltage(double maxRealisticVoltage) {
+        this.maxRealisticVoltage = checkNotNegative(maxRealisticVoltage, MAX_REALISTIC_VOLTAGE_PARAM_NAME);
+        return this;
+    }
+
+    private static double checkNotNegative(double value, String parameterName) {
+        if (Double.isNaN(value) || value < 0) {
+            throw new IllegalArgumentException("Invalid value for parameter " + parameterName + ": " + value);
+        }
+        return value;
+    }
+
     /** The extension attached to these parameters, or one with the default values when there is none. */
     public static OpenStateEstimationParameters get(StateEstimationParameters parameters) {
         Objects.requireNonNull(parameters);
@@ -150,6 +201,8 @@ public class OpenStateEstimationParameters extends AbstractExtension<StateEstima
         config.getOptionalDoubleProperty(MAX_STEP_PARAM_NAME).ifPresent(this::setMaxStep);
         config.getOptionalBooleanProperty(EXCLUDE_CURRENTS_ON_FIRST_ITERATION_PARAM_NAME)
                 .ifPresent(this::setExcludeCurrentsOnFirstIteration);
+        config.getOptionalDoubleProperty(MIN_REALISTIC_VOLTAGE_PARAM_NAME).ifPresent(this::setMinRealisticVoltage);
+        config.getOptionalDoubleProperty(MAX_REALISTIC_VOLTAGE_PARAM_NAME).ifPresent(this::setMaxRealisticVoltage);
     }
 
     /** Applies the properties that are present and leaves the other settings as they are. */
@@ -163,6 +216,10 @@ public class OpenStateEstimationParameters extends AbstractExtension<StateEstima
                 .ifPresent(value -> setMaxStep(Double.parseDouble(value)));
         Optional.ofNullable(properties.get(EXCLUDE_CURRENTS_ON_FIRST_ITERATION_PARAM_NAME))
                 .ifPresent(value -> setExcludeCurrentsOnFirstIteration(Boolean.parseBoolean(value)));
+        Optional.ofNullable(properties.get(MIN_REALISTIC_VOLTAGE_PARAM_NAME))
+                .ifPresent(value -> setMinRealisticVoltage(Double.parseDouble(value)));
+        Optional.ofNullable(properties.get(MAX_REALISTIC_VOLTAGE_PARAM_NAME))
+                .ifPresent(value -> setMaxRealisticVoltage(Double.parseDouble(value)));
         return this;
     }
 
@@ -172,6 +229,8 @@ public class OpenStateEstimationParameters extends AbstractExtension<StateEstima
         map.put(TOLERANCE_PARAM_NAME, getTolerance());
         map.put(MAX_STEP_PARAM_NAME, getMaxStep());
         map.put(EXCLUDE_CURRENTS_ON_FIRST_ITERATION_PARAM_NAME, isExcludeCurrentsOnFirstIteration());
+        map.put(MIN_REALISTIC_VOLTAGE_PARAM_NAME, getMinRealisticVoltage());
+        map.put(MAX_REALISTIC_VOLTAGE_PARAM_NAME, getMaxRealisticVoltage());
         return map;
     }
 

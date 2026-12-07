@@ -24,7 +24,7 @@ StateEstimationResult result = StateEstimation.find("OpenLoadFlow")
 The measurements are read from the `Measurements` extension of the equipment of the network.
 Each synchronous component in scope is loaded as an `LfNetwork` in the bus view and estimated by
 a `WlsStateEstimator`. When the network holds detailed DC equipment, the synchronous components
-it connects are loaded as one `LfNetwork` and estimated together.
+it connects are loaded as one `LfNetwork`. Each of them still has its own status.
 
 A `MeasurementAggregator` converts the IIDM measurements of the network into `LfMeasurement`s on
 the buses and branches of the `LfNetwork`, see [Measurement aggregation](#measurement-aggregation).
@@ -39,18 +39,20 @@ Only `estimate` is implemented. `analyseObservability` and `detectBadData` throw
 | `voltageInitMode` | All modes are supported, through the voltage initializers of the load flow. With `PREVIOUS_VALUES`, a bus that has no voltage yet starts from the uniform value |
 | `zeroInjectionMode` | `IGNORED` and `HIGH_CONFIDENCE_MEASUREMENT` are supported. `EQUALITY_CONSTRAINT` is refused |
 | `busInjectionPolicy`, `duplicateMeasurementPolicy`, `relativeStandardDeviationFloor` | Applied when the measurements are aggregated, see [Measurement aggregation](#measurement-aggregation) |
-| `unobservablePolicy` | When the measurements do not determine the state at every bus of a component, the whole component is reported `UNOBSERVABLE`, or an exception is thrown under `THROW`. Its observable islands are not estimated separately, so `ESTIMATE_OBSERVABLE_ISLANDS`, the default, behaves as `SKIP_COMPONENT` |
+| `unobservablePolicy` | Applies to a synchronous component that is not fully observable, see [Estimating a network that is not fully observable](#estimating-a-network-that-is-not-fully-observable). With `ESTIMATE_OBSERVABLE_ISLANDS`, the default, each observable island of the component is solved separately. With `SKIP_COMPONENT`, the status of the component is `UNOBSERVABLE`. With `THROW`, a `PowsyblException` is thrown |
 | `componentMode` | Mapped to the component mode of the same name of the load flow. `MAIN_SYNCHRONOUS` is refused on a network with detailed DC equipment |
 | `residualThreshold` | Compared with the absolute value of the normalized residual of each measurement |
 | `writeResultsToNetwork` | The result is written to the network by the method the API provides |
 
-`checkParameters` returns false for `EQUALITY_CONSTRAINT`, which is the only setting `estimate`
-refuses.
+`checkParameters` returns false for `EQUALITY_CONSTRAINT`, and for a `maxRealisticVoltage` that
+is not above `minRealisticVoltage`, see [Specific parameters](#specific-parameters). `estimate`
+throws an `IllegalArgumentException` for both.
 
 ### Specific parameters
 
-The settings of the iteration are specific to this implementation. They are set with the
-`OpenStateEstimationParameters` extension of `StateEstimationParameters`:
+The settings of the iteration and the range of realistic voltage magnitudes are specific to this
+implementation. They are set with the `OpenStateEstimationParameters` extension of
+`StateEstimationParameters`:
 
 ```java
 StateEstimationParameters parameters = new StateEstimationParameters();
@@ -61,38 +63,53 @@ OpenStateEstimationParameters.create(parameters)
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `maxIterations` | 30 | The maximum number of iterations. When it is reached, the run ends `DID_NOT_CONVERGE` |
+| `maxIterations` | 30 | The maximum number of iterations of one run of the solver on an island. An island that reaches it without converging ends `DID_NOT_CONVERGE` and is not estimated. An island that is iterated again after a sign change has the same maximum for its second run, and its iteration count is the sum of both runs, see [Checks on the estimated voltages](#checks-on-the-estimated-voltages) |
 | `tolerance` | 1e-6 | The iteration has converged when the largest change of a state variable in one iteration is below this value, in per unit or radians |
 | `maxStep` | 0.35 | The largest change that one iteration applies to a state variable, in per unit or radians. `Infinity` applies every step without scaling it down |
 | `excludeCurrentsOnFirstIteration` | `true` | Whether the first iteration ignores current magnitude measurements |
+| `minRealisticVoltage` | 0.5 | The lowest voltage magnitude that is realistic, in per unit. An island whose iteration converges to a voltage magnitude outside the realistic range ends `FAILED`, see [Checks on the estimated voltages](#checks-on-the-estimated-voltages) |
+| `maxRealisticVoltage` | 2 | The highest voltage magnitude that is realistic, in per unit. It must be above `minRealisticVoltage` |
 
-[The solver](#the-solver) explains the last two parameters. The default values can be changed in
-the `open-state-estimation-default-parameters` module of the platform configuration.
+[The solver](#the-solver) explains `maxStep` and `excludeCurrentsOnFirstIteration`. The default
+values can be changed in the `open-state-estimation-default-parameters` module of the platform
+configuration.
 
 ### Reports
 
-The provider writes the following to the `ReportNode` of the run parameters, for each `LfNetwork`:
+An estimation writes the following to the `ReportNode` of the run parameters, for each `LfNetwork`:
 
-- the number of measurements built from the IIDM measurements of the network, with the number of
+- The number of measurements built from the IIDM measurements of the network, with the number of
   IIDM measurements that were ignored for each reason, merged as duplicates or summed into bus
-  injections;
-- the status and the number of iterations of the estimation, and the reason when the status is
-  not `ESTIMATED`.
+  injections.
+- The observability summary, with the number of measurements that the estimation does not use.
+  The observability summary gives the number of observable buses, the number of observable
+  islands and the number of unobservable branches. These numbers count the buses and branches of
+  the `LfNetwork`. They include the star bus and the legs of a three-winding transformer, and the
+  bus at the far end of a boundary line. This item is written before the estimation starts, so it
+  is also in the report when an exception is thrown under the `THROW` policy.
+- The status and the number of iterations of each synchronous component. When the component has
+  one observable island and the status is `FAILED`, the reason follows. When the component has
+  several observable islands, one line follows for each island that is not estimated, with its
+  status and, for `FAILED`, the reason. For the status `UNOBSERVABLE`, the reason is the item
+  above. When the `LfNetwork` holds several synchronous components, the status of each one is
+  written under a line that gives its number.
 
 ### Results
 
 | In the result | What it holds |
 |---|---|
-| `ComponentResult` | One per synchronous component. Components estimated together have the same status and iteration count. Each has its own reference bus and objective function value |
-| `BusResult` | One per bus of the bus view, with its voltage and the power of its equipment. The active and reactive power have the sign and scope of `Bus.getP()` and `Bus.getQ()`: positive for consumption, and the reactive power includes the shunt compensators of the bus. The star bus of a three-winding transformer and the bus at the far end of a boundary line do not exist in the network and are left out |
+| `ComponentResult` | One per synchronous component, with its own status, iteration count, objective function value and reference buses. A component has one reference bus per island that the result contains, sorted by decreasing number of buses of their island |
+| `BusResult` | One per bus of the bus view that is in an island that the result contains, with its voltage and the power of its equipment. The active and reactive power have the sign and scope of `Bus.getP()` and `Bus.getQ()`: positive for consumption, and the reactive power includes the shunt compensators of the bus. The star bus of a three-winding transformer and the bus at the far end of a boundary line do not exist in the network, so they have no result |
 | `BranchResult` | Lines, two-winding transformers, tie lines, and boundary lines that are not part of a tie line. For such a boundary line, side 1 is the network side |
 | `ThreeWindingsTransformerResult` | The three legs. The values of a leg without an estimate are `NaN` |
 | `InjectionResult` | A shunt compensator, computed from the voltage at its bus. A generator, load or other device when it is the only one at its bus. The estimate gives only the sum of the devices of a bus, so devices that share a bus are not reported. Their sum is in the `BusResult` |
 | `MeasurementResult` | One per IIDM measurement that the estimation used, in the sign convention of that IIDM measurement. IIDM measurements that were summed into a bus injection or merged as duplicates all carry the values of the resulting `LfMeasurement` |
 | `QuantityAccuracy` | The standard deviation of each estimated voltage magnitude. The accuracy of flows and injections is not reported yet |
 
-A component whose status is not `ESTIMATED` contributes only its `ComponentResult`, because the
-state at which its iteration stopped is not an estimate.
+A component whose status is not `ESTIMATED` contributes only its `ComponentResult`, see
+[How a run can end](#how-a-run-can-end). A component that is `ESTIMATED` contributes the results
+of its estimated islands. When the `LfNetwork` of such a component is not fully observable, the
+status text of the component starts with the observability summary.
 
 ## What is implemented
 
@@ -108,8 +125,9 @@ flat profile unless another start is requested. `WlsStateEstimator.init` takes a
 `VoltageInitializer`, so the initializers of the load flow can be used: uniform values, the
 voltages already in the network, or a DC load flow.
 
-One voltage angle per synchronous component is fixed as the reference. It is not an unknown and
-has no column in the gain matrix.
+One voltage angle per observable island is fixed as the reference. It is not an unknown and has
+no column in the gain matrix. A fully observable synchronous component is one island, and its
+reference bus is the one the load flow would use.
 
 A branch that is open at one end still carries its charging current. A measurement at its connected
 end is modeled with the open-branch terms of the load flow. If such a branch has no shunt
@@ -125,8 +143,9 @@ flow. All matrices are created by the `MatrixFactory` given to the estimator. Th
 
 ## The solver
 
-`WlsStateEstimator` builds the measurement model and reports the result. The minimization is done
-by a `WlsSolver`, which the estimator gets from a `WlsSolverFactory`. This is the same pattern as
+`WlsStateEstimator` builds the measurement model, runs the observability analysis and builds the
+result. The minimization on each observable island is done by a `WlsSolver`, which the estimator
+gets from a `WlsSolverFactory`. This is the same pattern as
 in the AC load flow, which gets its Newton-Raphson, Newton-Krylov or fast decoupled solver from
 an `AcSolverFactory`. `GaussNewtonFactory` is the default and the only implementation so far.
 
@@ -144,7 +163,7 @@ a sparse Cholesky factorization that works directly on the scaled Jacobian, woul
 `GainFactorization` given to `GaussNewtonFactory`. Another algorithm, for example
 Levenberg-Marquardt, would be another `WlsSolver`.
 
-The accuracy of an estimate is computed with a factorization from the same solver, through
+The accuracy of an estimate is computed with a factorization from a solver of the same factory, through
 `WlsSolver.factorizeGain`. The iteration and the accuracy computation therefore use the same
 linear algebra.
 
@@ -158,30 +177,175 @@ linear algebra.
   components are scaled by the same factor, so the direction of the step is kept. This reduces
   the risk that an iteration started far from the solution overshoots and diverges.
 
+## Observability
+
+A bus is observable when the measurements determine its voltage magnitude, and its angle relative
+to a reference bus. `ObservabilityAnalysis` classifies the buses of a network into observable
+islands and islands that are not observable. It uses only the type and the element of each
+measurement. It does not use the measured values and solves no equations. It can therefore run
+before an estimation, and its result does not depend on whether an estimation would converge.
+
+The analysis uses the decoupling of active power and angles from reactive power and voltage
+magnitudes. Active power measurements make angles observable. Reactive power and voltage
+measurements make voltage magnitudes observable. The two decoupled problems have the same
+structure:
+
+- A flow relates the two ends of its branch.
+- An injection relates its bus to all neighboring buses.
+- A set of buses is observable in one problem when its branches contain a spanning tree in which
+  each branch is assigned a different measured quantity. A flow can only be assigned to its own
+  branch. An injection can be assigned to any one branch at its bus.
+
+This is the condition of Krumpholz, Clements and Davis (*Power System Observability: A Practical
+Algorithm Using Network Topology*, IEEE Trans. PAS-99(4), 1980). A candidate is a branch together
+with a measured quantity that can be assigned to it. A set of candidates whose branches contain
+no cycle is independent in a graphic matroid. A set of candidates that uses no measured quantity
+twice is independent in a partition matroid. `MeasurementForest` computes a set that is
+independent in both and has the largest possible number of candidates, with shortest augmenting
+paths. In the reactive problem, flows and injections give only the differences between voltage
+magnitudes. A voltage measurement connects its bus to an additional ground node, and only the
+buses of the tree that contains the ground node are observable.
+
+A branch between two trees is unobservable. A flow that is measured on such a branch is removed.
+An injection at one of its ends includes the unknown flow of that branch, so the injection is
+removed too. The forests are then computed again. This is repeated until no more branches become
+unobservable. The branches that are left connect the buses into islands, and no measurement that
+is kept in an island depends on a bus outside it. The islands can be solved separately for this
+reason. An island is observable when it also has a voltage measurement.
+
+`LfObservabilityResult` holds the result:
+
+- The islands, with their status and their buses. The status is `OBSERVABLE` or `NON_OBSERVABLE`.
+  `BORDER`, the third status of the Core API, is never returned. Buses that are not observable
+  and that are connected to each other form one island.
+- The reference bus of each observable island. It is the first bus of the island that is a
+  reference bus of the `LfNetwork`. If the island contains none, it is the first bus of the
+  island.
+- The unobservable branches: the branches inside an island that is not observable, and the
+  branches between two islands.
+- For each measurement, whether the estimation of the observable islands uses it.
+- For each measurement, whether it is critical. `ObservabilityAnalysis.analyse` searches for the
+  critical measurements only on request, because this costs one search per measured quantity. An
+  estimation does not request it.
+
+The analysis does not use:
+
+- current magnitude measurements;
+- the shunt admittances of branches and buses. With shunt admittances, reactive power depends on
+  the voltage magnitudes themselves, and not only on the differences between them. This
+  dependence is weak. An island therefore needs a voltage measurement;
+- measurements at the connected end of a branch that is open at the other end.
+
+The analysis is conservative. It can classify a bus as not observable although an estimation that
+includes the bus has a gain matrix that is not singular. It can also classify a measurement as
+critical although its redundancy after an estimation is above zero. The opposite cases occur only
+for special values of the branch parameters, and for measurements that the analysis does not use.
+The estimation also treats a redundancy below `WlsStateEstimator.MINIMUM_TESTABLE_REDUNDANCY` as
+zero. A measurement that is not critical in this analysis can therefore have a redundancy of zero
+after an estimation.
+
+### Estimating a network that is not fully observable
+
+A synchronous component is fully observable when it is one observable island: every bus is
+observable, and so is every branch that is connected at both ends. A component in which every bus
+is observable, but in two islands, is not fully observable, because the angle difference between
+the two islands is unknown. A network is fully observable when each of its synchronous components
+is.
+
+`WlsStateEstimator.estimate` takes an `UnobservablePolicy` of the Core API. The policy applies to
+each synchronous component that is not fully observable. The provider passes the one in the
+parameters:
+
+- `THROW`: a `PowsyblException` is thrown.
+- `SKIP_COMPONENT`: the status of the component is `UNOBSERVABLE`, and none of its islands is
+  solved.
+- `ESTIMATE_OBSERVABLE_ISLANDS`, the default: every observable island of the component is solved.
+
+Each island is solved separately. Its problem includes the measurements used in the island. Its
+unknowns are the voltage magnitudes and the angles of its buses, without the angle of its
+reference bus. The islands have no unknown and no measurement in common. The step of each island
+is limited separately, and its convergence is tested separately. A failure on one island does not
+prevent the estimation of the others.
+
+`WlsResult.getObservability()` returns the result of the observability analysis, whatever the
+status is.
+
 ## How a run can end
 
-`WlsResult.getStatus()` returns a `ComponentResult.Status` of the Core API. `ESTIMATED` means
-that the iteration met the tolerance. The three other statuses are kept apart, because each
-requires a different reaction from the user:
+The estimation of each observable island ends with one of three statuses of
+`ComponentResult.Status` of the Core API. `WlsResult.getIslandResults()` returns the status of
+each island:
 
-- `UNOBSERVABLE`: the gain matrix could not be factorized. This happens when the measurements do
-  not determine the state. Two cases are detected before any factorization, because round-off can
-  let a numerical factorization succeed on them. The first is when no measurement depends on any
-  state variable. The second is when the measurements of a group of buses relate their angles to each
-  other but not to a reference bus. For such a run no accuracy is reported, no residual can be
-  tested, and the redundancy of every measurement is `NaN`.
-- `FAILED`: the weighted sum of squared residuals grew in two successive iterations. Gauss-Newton
-  on a non-linear model can overshoot once and recover, so one worse iteration is tolerated. Two
-  in a row are treated as divergence, and the run is stopped. This status tells a diverging run
-  from one that only converges slowly. A run also ends `FAILED` when a derivative, a residual or
-  a state update is not a finite number.
+- `ESTIMATED`: the iteration met the tolerance, and every voltage magnitude is realistic.
 - `DID_NOT_CONVERGE`: the maximum number of iterations was reached before the tolerance was met,
-  and the run was not stopped as diverging. The objective is not necessarily decreasing at that
-  point, because an iteration that gets worse once and then recovers is not stopped. The standard
-  deviations are still reported. They are computed from the gain matrix at the state where the
-  iteration stopped.
+  and the iteration was not stopped as diverging.
+- `FAILED`, in one of four cases:
+  - The weighted sum of squared residuals grew in two successive iterations. Gauss-Newton on a
+    non-linear model can overshoot once and recover, so one worse iteration is tolerated. Two in
+    a row are treated as divergence, and the iteration is stopped.
+  - A derivative, a residual or a state update is not a finite number.
+  - The gain matrix cannot be factorized. The observability analysis has classified the island
+    as observable, so the cause of a singular gain matrix is numerical, and the status text
+    states this.
+  - The iteration converged to a state with a voltage magnitude outside the realistic range, see
+    [Checks on the estimated voltages](#checks-on-the-estimated-voltages).
 
-`getStatusText()` explains why a run ended `UNOBSERVABLE` or `FAILED`. It is empty otherwise.
+An island is *estimated* when it ended `ESTIMATED`. The state at which an iteration stopped
+without converging is not an estimate, so it is not returned. The load flow follows the same
+rule. By default it does not update the network when its iteration did not converge. The state of
+the buses of an island that is not estimated is restored to the values it had before the
+iteration.
+
+`WlsResult.getSynchronousComponentResults()` returns the status of each synchronous component.
+When at least one island of the component was solved, it is the status of its observable island
+with the most buses. Of two islands with the same number of buses, the one with the lower number
+is taken. A fully observable synchronous component is one island, so its status is the status of
+that island.
+
+- `ESTIMATED`: the results contain every estimated island of the component. For each of them
+  they hold its buses, the branches with both ends in the island, and its measurements. Some of
+  the other observable islands of the component may not be estimated. Those are not in the
+  results.
+- `DID_NOT_CONVERGE` or `FAILED`: the results contain no island of the component, even if an
+  island with fewer buses is estimated.
+- `UNOBSERVABLE`: no island of the component was solved. Either the component has no observable
+  island, or it is not fully observable and the policy is `SKIP_COMPONENT`. A singular gain
+  matrix never gives this status.
+
+The status text of a component depends on its status:
+
+- It is empty when every observable island of the component is estimated.
+- With one observable island, it is the reason of a `FAILED` status, and it is empty for
+  `DID_NOT_CONVERGE`.
+- With several observable islands, it gives the number of islands that are not estimated, and
+  the reason for the one of them that has the most buses.
+- For `UNOBSERVABLE`, it is the observability summary.
+
+`WlsResult.getStatus()` and `getStatusText()` return the status and the status text of the first
+synchronous component. An `LfNetwork` has several synchronous components only when detailed DC
+equipment connects them.
+
+### Checks on the estimated voltages
+
+The unknowns of a bus are its voltage magnitude `v` and its angle `phi`. Every power and current
+of the measurement model has the same value at `(v, phi)` and at `(-v, phi + 180 degrees)`. The
+iteration can therefore converge to a negative voltage magnitude at a bus.
+
+When the iteration on an island has converged, the estimator replaces each negative magnitude by
+its absolute value and shifts the angle of that bus by 180 degrees. The powers and currents do
+not change. The residual of a voltage measurement at such a bus does change, so in that case the
+island is iterated again from the new state.
+
+The estimator then compares each voltage magnitude of the island with the realistic range. The
+range is set with the `minRealisticVoltage` and `maxRealisticVoltage` parameters, and its default
+is the default range of the load flow, 0.5 to 2 per unit. The star bus of a three-winding
+transformer and the bus at the far end of a boundary line are not checked. If a voltage magnitude
+is outside the range, the island ends `FAILED`. The status text lists the buses that are outside
+the range, with their voltage magnitudes.
+
+Such a state can come from an error in a critical measurement. The estimate reproduces a critical
+measurement exactly, so its residual is zero and a bad data detection cannot find the error. The
+range check finds the error only when the estimated voltage magnitude is outside the range.
 
 ## Limitations
 
@@ -199,18 +363,41 @@ requires a different reaction from the user:
   1e-6. A node-breaker network is therefore estimated through its bus view.
 - A current magnitude measurement on a closed branch that carries no current at the estimated state.
   The derivative of the current magnitude is undefined there, as it is at a flat start, and the
-  run ends `FAILED`.
+  island ends `FAILED`.
+- Estimating buses that the observability analysis classifies as not observable. The estimation
+  uses the result of the analysis, which is conservative. A network without a voltage measurement
+  is not estimated. Two islands that are related only by current magnitude measurements are
+  solved separately. In both cases the gain matrix of the full AC model can be non-singular. The
+  estimator does not factorize it under any `UnobservablePolicy`.
+- The cost of the observability analysis on a network with many unobservable branches. The
+  island search computes its forests again each time it finds unobservable branches. When the
+  first computation finds none, the search ends there. Otherwise its cost grows with the number
+  of computations. A chain of buses that has an injection measurement at every bus except its two
+  ends, and no other measurement, needs one computation per branch. The cost then grows with the
+  cube of the length of the chain.
+- An accuracy per island. The islands are solved separately, but the standard deviations and the
+  normalized residuals come from one factorization of the gain matrix over all islands that the
+  result contains. When that factorization fails, the standard deviations of all islands are
+  `NaN`.
+- Returning the estimated islands of a synchronous component whose island with the most buses is
+  not estimated.
+- The cost of estimating a network with many observable islands. Each island is solved
+  separately, but each iteration still computes the Jacobian matrix of the whole network.
+- Writing the observability to the IIDM observability extensions.
 
 ## What the estimate comes with
 
 Besides the state, the result holds the quantities computed from it:
 
-- the active power, the reactive power and the current magnitude at both ends of every branch;
-- the active and reactive power injected at every bus by its devices together, positive for
-  generation. Shunt compensators are part of the network model, so their power is not included
+- the active power, the reactive power and the current magnitude at both ends of every branch
+  inside an island that the result contains;
+- the active and reactive power injected at every bus of these islands by its devices together,
+  positive for generation. Shunt compensators are part of the network model, so their power is not included
   in this injection.
 
-A quantity that depends on a bus whose state the measurements do not determine is `NaN`.
+A branch that is unobservable, or outside the islands that the result contains, has no result.
+The injection of a bus at the end of an unobservable branch is `NaN`, because the flow of that
+branch is unknown.
 
 Each run also reports:
 
@@ -227,7 +414,7 @@ Each run also reports:
   measurement. A measurement has several identifiers when device measurements were summed into a bus
   injection, or when several meters on one quantity were merged.
 - The weighted sum of squared residuals and the number of degrees of freedom, which is the
-  number of measurements minus the number of unknowns. These are the two inputs of a chi-square test.
+  number of measurements that have a result minus the number of unknowns. These are the two inputs of a chi-square test.
 
 The inverse of the gain matrix is never computed. Each variance takes one solve with the
 factorized gain matrix: one solve per unknown for the state, and one per measured quantity for
