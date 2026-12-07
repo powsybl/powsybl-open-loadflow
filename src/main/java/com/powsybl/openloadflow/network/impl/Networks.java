@@ -289,6 +289,13 @@ public final class Networks {
     // the hypothetical topology the LF networks of the current thread are built on (null if it is the one of the network)
     private static final ThreadLocal<HypotheticalTopology> HYPOTHETICAL_TOPOLOGY = new ThreadLocal<>();
 
+    /**
+     * Stops using, in the current thread, the hypothetical topology of LF networks which are closed by another thread
+     */
+    public static void stopUsingHypotheticalTopology() {
+        HYPOTHETICAL_TOPOLOGY.remove();
+    }
+
     private static void restoreTopology(HypotheticalTopology topology, HypotheticalTopology previousTopology) {
         if (HYPOTHETICAL_TOPOLOGY.get() == topology) {
             if (previousTopology != null) {
@@ -319,8 +326,10 @@ public final class Networks {
      * The hypothetical topology to read the given view of the network in, null if it has to be read in the network
      */
     private static HypotheticalTopology getHypotheticalTopology(Network network, boolean breakers) {
+        // the network is not compared to the one of the topology: the same network may be seen through different
+        // objects (a network given by the caller may be a wrapper of the one its voltage levels give)
         HypotheticalTopology topology = HYPOTHETICAL_TOPOLOGY.get();
-        if (topology == null || topology.getNetwork() != network) {
+        if (topology == null) {
             return null;
         }
         if (topology.isBusBreakerView() == breakers) {

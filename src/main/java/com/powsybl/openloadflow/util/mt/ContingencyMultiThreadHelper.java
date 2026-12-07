@@ -187,8 +187,13 @@ public final class ContingencyMultiThreadHelper {
             networkLock.unlock();
         }
 
-        // run simulation on largest network
-        contingencyRunner.run(partitionNum, lfNetworks, propagatedContingencies, parameters);
+        try {
+            // run simulation on largest network
+            contingencyRunner.run(partitionNum, lfNetworks, propagatedContingencies, parameters);
+        } finally {
+            // the LF networks are closed out of this worker thread: stop using their topology in this thread
+            Networks.stopUsingHypotheticalTopology();
+        }
         return null;
     }
 

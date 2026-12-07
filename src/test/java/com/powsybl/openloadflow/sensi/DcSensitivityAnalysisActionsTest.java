@@ -1268,7 +1268,8 @@ class DcSensitivityAnalysisActionsTest extends AbstractSensitivityAnalysisTest {
         List<Contingency> contingencies = List.of(new Contingency("l23", new BranchContingency("l23")));
         List<SensitivityFactor> factors = createFactorMatrix(List.of(network.getGenerator("g2")), network.getBranchStream().toList());
         List<OperatorStrategy> operatorStrategies = List.of(
-                new OperatorStrategy("close l14", ContingencyContext.specificContingency("l23"), new TrueCondition(), List.of("close l14")));
+                new OperatorStrategy("close l14", ContingencyContext.specificContingency("l23"), new TrueCondition(), List.of("close l14")),
+                new OperatorStrategy("close l14 in base case", ContingencyContext.none(), new TrueCondition(), List.of("close l14")));
         List<Action> actions = List.of(new TerminalsConnectionAction("close l14", "l14", false));
         SensitivityAnalysisResult result = sensiRunner.run(network, factors, new SensitivityAnalysisRunParameters()
                 .setContingencies(contingencies)
@@ -1290,6 +1291,9 @@ class DcSensitivityAnalysisActionsTest extends AbstractSensitivityAnalysisTest {
             assertEquals(expected.getFunctionReferenceValue(SensitivityState.postContingency("l23"), factor.getFunctionId(), factor.getFunctionType()),
                     result.getFunctionReferenceValue(new SensitivityState("l23", "close l14"), factor.getFunctionId(), factor.getFunctionType()),
                     dc ? LoadFlowAssert.DELTA_POWER : 1e-2, factor.getFunctionId());
+            assertEquals(expected.getFunctionReferenceValue(SensitivityState.PRE_CONTINGENCY, factor.getFunctionId(), factor.getFunctionType()),
+                    result.getFunctionReferenceValue(new SensitivityState(null, "close l14 in base case"), factor.getFunctionId(), factor.getFunctionType()),
+                    dc ? LoadFlowAssert.DELTA_POWER : 1e-2, "base case " + factor.getFunctionId());
         }
     }
 }
