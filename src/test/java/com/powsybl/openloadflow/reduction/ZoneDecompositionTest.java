@@ -35,6 +35,11 @@ class ZoneDecompositionTest {
     }
 
     @Test
+    void testZoneDecompositionWith3wTransformerNetwork() {
+        testZoneDecomposition(create3wTransformerNetwork(), Set.of("VL1", "VL21", "VL2"), Set.of("VL23_0"));
+    }
+
+    @Test
     void testZoneDecompositionWithIEEE118() {
         testZoneDecomposition(IeeeCdfNetworkFactory.create118(), getIEEE118InternalVlIds(), getIEEE118BoundaryBuses());
     }

@@ -35,6 +35,11 @@ class WardReductionTest {
     }
 
     @Test
+    void testWardReductionWith3wTransformerNetwork() {
+        testWardReduction(create3wTransformerNetwork(), "GEN1", Set.of("VL1", "VL21", "VL2"), Set.of("VL23_0"));
+    }
+
+    @Test
     void testWardReductionWithIEEE118() {
         testWardReduction(IeeeCdfNetworkFactory.create118(), "B69-G", getIEEE118InternalVlIds(), getIEEE118BoundaryBuses());
     }

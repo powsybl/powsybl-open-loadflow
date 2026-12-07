@@ -65,7 +65,7 @@ final class ReductionUtil {
         createSubstation(network, 4);
 
         createGenerator(network);
-        createLoad(network);
+        createLoad(network, 4);
 
         createLine(network, 1, 2, 0.012, -0.12);
         createLine(network, 1, 3, 0.013, -0.13);
@@ -106,10 +106,10 @@ final class ReductionUtil {
             .add();
     }
 
-    private static void createLoad(Network network) {
-        network.getVoltageLevel("VL4").newLoad()
-            .setId("LOAD4")
-            .setBus("BUS4")
+    private static void createLoad(Network network, int num) {
+        network.getVoltageLevel("VL" + num).newLoad()
+            .setId("LOAD" + num)
+            .setBus("BUS" + num)
             .setP0(100.0)
             .setQ0(10.0)
             .add();
@@ -130,6 +130,68 @@ final class ReductionUtil {
             .setBus1("BUS" + from)
             .setBus2("BUS" + to)
             .add();
+    }
+
+    public static Network create3wTransformerNetwork() {
+        Network network = NetworkFactory.findDefault().createNetwork("network", "test");
+
+        createSubstation(network, 1);
+        createSubstation(network, 2);
+        createSubstation(network, 3);
+
+        VoltageLevel vl21 = network.getSubstation("ST2")
+            .newVoltageLevel()
+            .setId("VL21")
+            .setNominalV(100.0)
+            .setTopologyKind(TopologyKind.BUS_BREAKER)
+            .add();
+        vl21.getBusBreakerView().newBus()
+            .setId("BUS21")
+            .add();
+
+        VoltageLevel vl23 = network.getSubstation("ST2")
+            .newVoltageLevel()
+            .setId("VL23")
+            .setNominalV(100.0)
+            .setTopologyKind(TopologyKind.BUS_BREAKER)
+            .add();
+        vl23.getBusBreakerView().newBus()
+            .setId("BUS23")
+            .add();
+
+        network.getSubstation("ST2")
+            .newThreeWindingsTransformer()
+            .setId("T")
+            .newLeg1()
+                .setVoltageLevel("VL23")
+                .setBus("BUS23")
+                .setRatedU(100.0)
+                .setR(0.1)
+                .setX(1.0)
+                .add()
+            .newLeg2()
+                .setVoltageLevel("VL2")
+                .setBus("BUS2")
+                .setRatedU(100.0)
+                .setR(0.1)
+                .setX(1.0)
+                .add()
+            .newLeg3()
+                .setVoltageLevel("VL21")
+                .setBus("BUS21")
+                .setRatedU(100.0)
+                .setR(0.1)
+                .setX(1.0)
+                .add()
+            .add();
+
+        createLine(network, 1, 21, 0.012, -0.12);
+        createLine(network, 23, 3, 0.023, -0.23);
+
+        createGenerator(network);
+        createLoad(network, 3);
+
+        return network;
     }
 
 }

@@ -19,6 +19,7 @@ import com.powsybl.openloadflow.graph.dtree.DTreeGraphConnectivityFactory;
 import com.powsybl.openloadflow.network.LfBus;
 import com.powsybl.openloadflow.network.LfNetwork;
 import com.powsybl.openloadflow.network.impl.LfNetworkLoaderImpl;
+import com.powsybl.openloadflow.network.impl.LfStarBus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -90,34 +91,44 @@ public final class ZoneDecomposition {
         List<LfBus> boundaryBuses = new ArrayList<>();
         List<LfBus> externalBuses = new ArrayList<>();
 
-        // Decompose the network into internal, boundary and external buses
+        // Retrieve internal buses
         lfNetwork.getBuses().stream()
+            .filter(b -> isInternalBus(b, internalVoltageLevelIds))
             .sorted(Comparator.comparing(LfBus::getNum))
-            .forEach(b -> {
-                if (isInternalBus(b, internalVoltageLevelIds)) {
-                    internalBuses.add(b);
-                } else if (isBoundaryBus(b, internalVoltageLevelIds)) {
-                    boundaryBuses.add(b);
-                } else {
-                    externalBuses.add(b);
-                }
-            });
+            .forEach(internalBuses::add);
+
+        // Retrieve boundary buses
+        lfNetwork.getBuses().stream()
+            .filter(b -> isBoundaryBus(b, internalBuses))
+            .sorted(Comparator.comparing(LfBus::getNum))
+            .forEach(boundaryBuses::add);
+
+        // Retrieve external buses
+        lfNetwork.getBuses().stream()
+            .filter(b -> !internalBuses.contains(b) && !boundaryBuses.contains(b))
+            .sorted(Comparator.comparing(LfBus::getNum))
+            .forEach(externalBuses::add);
 
         // Return the partition in the form of a ZoneDecomposition instance
         return new ZoneDecomposition(network, lfNetwork, internalBuses, boundaryBuses, externalBuses);
     }
 
-    private static boolean isBoundaryBus(LfBus lfBus, Set<String> internalVoltageLevelIds) {
-        // A boundary bus is an external bus having a branch linking it to an internal bus
-        return lfBus != null
-            && !isInternalBus(lfBus, internalVoltageLevelIds)
-            && lfBus.getBranches().stream()
-            .anyMatch(br -> isInternalBus(br.getBus1(), internalVoltageLevelIds)
-                || isInternalBus(br.getBus2(), internalVoltageLevelIds));
+    private static boolean isInternalBus(LfBus bus, Set<String> internalVoltageLevelIds) {
+        // Internal buses are buses in the internal voltage levels
+        // and 3-winding transformer star buses when one leg of the transformer is internal.
+        return bus != null &&
+            (internalVoltageLevelIds.contains(bus.getVoltageLevelId()) ||
+                bus instanceof LfStarBus && bus.getBranches().stream()
+                    .anyMatch(br -> internalVoltageLevelIds.contains(br.getBus1().getVoltageLevelId())
+                        || internalVoltageLevelIds.contains(br.getBus2().getVoltageLevelId())));
     }
 
-    private static boolean isInternalBus(LfBus bus, Set<String> internalVoltageLevelIds) {
-        return bus != null && internalVoltageLevelIds.contains(bus.getVoltageLevelId());
+    private static boolean isBoundaryBus(LfBus lfBus, List<LfBus> internalBuses) {
+        // A boundary bus is an external voltage level bus having a branch linking it to an internal bus
+        return lfBus != null
+            && !internalBuses.contains(lfBus)
+            && lfBus.getBranches().stream()
+            .anyMatch(br -> internalBuses.contains(br.getBus1()) || internalBuses.contains(br.getBus2()));
     }
 
     /**
