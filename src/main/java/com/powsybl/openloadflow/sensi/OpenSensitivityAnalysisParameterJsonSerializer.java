@@ -8,17 +8,15 @@
 package com.powsybl.openloadflow.sensi;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.fasterxml.jackson.core.JsonGenerator;
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.DeserializationContext;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.ObjectReader;
-import com.fasterxml.jackson.databind.SerializerProvider;
 import com.powsybl.commons.extensions.ExtensionJsonSerializer;
 import com.powsybl.commons.json.JsonUtil;
 import com.powsybl.sensitivity.SensitivityAnalysisParameters;
-
-import java.io.IOException;
+import tools.jackson.core.JsonGenerator;
+import tools.jackson.core.JsonParser;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.ObjectReader;
+import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
@@ -52,26 +50,27 @@ public class OpenSensitivityAnalysisParameterJsonSerializer implements Extension
         OpenSensitivityAnalysisParameters getExtendable();
     }
 
-    private static ObjectMapper createMapper() {
-        return JsonUtil.createObjectMapper()
-                .addMixIn(OpenSensitivityAnalysisParameters.class, SerializationSpec.class);
+    private static JsonMapper createMapper() {
+        return JsonUtil.createJsonMapperBuilder()
+                .addMixIn(OpenSensitivityAnalysisParameters.class, SerializationSpec.class)
+                .build();
     }
 
     @Override
-    public void serialize(OpenSensitivityAnalysisParameters extension, JsonGenerator jsonGenerator, SerializerProvider serializerProvider) throws IOException {
+    public void serialize(OpenSensitivityAnalysisParameters extension, JsonGenerator jsonGenerator, SerializationContext serializationContext) {
         createMapper().writeValue(jsonGenerator, extension);
     }
 
     @Override
-    public OpenSensitivityAnalysisParameters deserialize(JsonParser jsonParser, DeserializationContext deserializationContext) throws IOException {
+    public OpenSensitivityAnalysisParameters deserialize(JsonParser jsonParser, DeserializationContext deserializationContext) {
         return createMapper().readValue(jsonParser, OpenSensitivityAnalysisParameters.class);
     }
 
     @Override
     public OpenSensitivityAnalysisParameters deserializeAndUpdate(JsonParser jsonParser, DeserializationContext deserializationContext,
-                                                                  OpenSensitivityAnalysisParameters extension) throws IOException {
-        ObjectMapper objectMapper = createMapper();
-        ObjectReader objectReader = objectMapper.readerForUpdating(extension);
-        return objectReader.readValue(jsonParser, OpenSensitivityAnalysisParameters.class);
+                                                                  OpenSensitivityAnalysisParameters extension) {
+        JsonMapper jsonMapper = createMapper();
+        ObjectReader objectReader = jsonMapper.readerForUpdating(extension);
+        return objectReader.readValue(jsonParser);
     }
 }

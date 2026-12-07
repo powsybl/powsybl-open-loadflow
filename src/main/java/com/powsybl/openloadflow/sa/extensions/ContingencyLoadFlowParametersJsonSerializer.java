@@ -7,19 +7,18 @@
  */
 package com.powsybl.openloadflow.sa.extensions;
 
-import com.fasterxml.jackson.core.JsonGenerator;
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.core.JsonToken;
-import com.fasterxml.jackson.databind.DeserializationContext;
-import com.fasterxml.jackson.databind.SerializerProvider;
 import com.google.auto.service.AutoService;
 import com.powsybl.commons.PowsyblException;
 import com.powsybl.commons.extensions.ExtensionJsonSerializer;
 import com.powsybl.commons.json.JsonUtil;
 import com.powsybl.contingency.Contingency;
 import com.powsybl.loadflow.LoadFlowParameters;
+import tools.jackson.core.JsonGenerator;
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.JsonToken;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.SerializationContext;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 
@@ -45,25 +44,25 @@ public class ContingencyLoadFlowParametersJsonSerializer implements ExtensionJso
     }
 
     @Override
-    public void serialize(ContingencyLoadFlowParameters extension, JsonGenerator jsonGenerator, SerializerProvider serializerProvider) throws IOException {
+    public void serialize(ContingencyLoadFlowParameters extension, JsonGenerator jsonGenerator, SerializationContext serializationContext) {
         Optional<Boolean> distributedSlack = extension.isDistributedSlack();
         Optional<Boolean> areaInterchangeControl = extension.isAreaInterchangeControl();
         Optional<LoadFlowParameters.BalanceType> balanceType = extension.getBalanceType();
         Optional<List<String>> outerLoopNames = extension.getOuterLoopNames();
 
         jsonGenerator.writeStartObject();
-        jsonGenerator.writeStringField("scope", extension.getScope().name());
+        jsonGenerator.writeStringProperty("scope", extension.getScope().name());
         if (distributedSlack.isPresent()) {
-            jsonGenerator.writeBooleanField("distributedSlack", distributedSlack.get());
+            jsonGenerator.writeBooleanProperty("distributedSlack", distributedSlack.get());
         }
         if (areaInterchangeControl.isPresent()) {
-            jsonGenerator.writeBooleanField("areaInterchangeControl", areaInterchangeControl.get());
+            jsonGenerator.writeBooleanProperty("areaInterchangeControl", areaInterchangeControl.get());
         }
         if (balanceType.isPresent()) {
-            jsonGenerator.writeStringField("balanceType", balanceType.get().name());
+            jsonGenerator.writeStringProperty("balanceType", balanceType.get().name());
         }
         if (outerLoopNames.isPresent()) {
-            jsonGenerator.writeArrayFieldStart("outerLoopNames");
+            jsonGenerator.writeArrayPropertyStart("outerLoopNames");
             for (String name : outerLoopNames.get()) {
                 jsonGenerator.writeString(name);
             }
@@ -73,7 +72,7 @@ public class ContingencyLoadFlowParametersJsonSerializer implements ExtensionJso
     }
 
     @Override
-    public ContingencyLoadFlowParameters deserialize(JsonParser jsonParser, DeserializationContext deserializationContext) throws IOException {
+    public ContingencyLoadFlowParameters deserialize(JsonParser jsonParser, DeserializationContext deserializationContext) {
         ContingencyLoadFlowParameters contingencyLoadFlowParameters = new ContingencyLoadFlowParameters();
         while (jsonParser.nextToken() != JsonToken.END_OBJECT) {
             if (jsonParser.currentName().equals("scope")) {
