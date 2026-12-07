@@ -22,6 +22,9 @@ import java.util.OptionalDouble;
  */
 public class LfGeneratorAction extends AbstractLfAction<GeneratorAction> {
 
+    // same threshold as the one used when the network is loaded
+    private static final double POWER_EPSILON_SI = 1e-4;
+
     private final LfGenerator generator;
 
     private record GeneratorChange(double change, boolean isRelative) { }
@@ -55,6 +58,25 @@ public class LfGeneratorAction extends AbstractLfAction<GeneratorAction> {
         return generator != null;
     }
 
+    /**
+     * As when the network is loaded (see generatorsWithZeroMwTargetAreNotStarted parameter), a generator which is
+     * stopped by the action does not control voltage any more: it would otherwise not give the same result as a
+     * load flow run on a network on which the action is applied.
+     */
+    private void stopVoltageControlIfNotStarted(double newTargetP, LfNetworkParameters networkParameters) {
+        if (networkParameters.isGeneratorsWithZeroMwTargetAreNotStarted()
+                && Math.abs(newTargetP) < POWER_EPSILON_SI
+                && generator.getMinP() > POWER_EPSILON_SI
+                && generator.getGeneratorControlType() == LfGenerator.GeneratorControlType.VOLTAGE) {
+            generator.setGeneratorControlType(LfGenerator.GeneratorControlType.OFF);
+            LfBus bus = generator.getBus();
+            bus.getGeneratorVoltageControl().ifPresent(GeneratorVoltageControl::updateReactiveKeys);
+            if (bus.getGenerators().stream().noneMatch(gen -> gen.getGeneratorControlType() == LfGenerator.GeneratorControlType.VOLTAGE)) {
+                bus.setGeneratorVoltageControlEnabledAndRecomputeTargetQ(false);
+            }
+        }
+    }
+
     @Override
     public boolean apply(LfNetwork network, LfContingency contingency, LfNetworkParameters networkParameters) {
         if (isValid() && !generator.isDisabled()) {
@@ -62,6 +84,7 @@ public class LfGeneratorAction extends AbstractLfAction<GeneratorAction> {
             generator.setTargetP(newTargetP);
             generator.setInitialTargetP(newTargetP);
             generator.reApplyActivePowerControlChecks(networkParameters, null);
+            stopVoltageControlIfNotStarted(newTargetP, networkParameters);
             return true;
         }
         return false;
