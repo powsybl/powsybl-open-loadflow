@@ -271,14 +271,13 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
         if (!checkVoltageControlConsistency(parameters, report)) {
             return;
         }
-        Bus controlledBus = parameters.isBreakers() ? regulatingTerminal.getBusBreakerView().getBus() : regulatingTerminal.getBusView().getBus();
+        Bus controlledBus = Networks.getBus(regulatingTerminal, parameters.isBreakers());
         if (controlledBus == null || controlledBus.getSynchronousComponent() == null) {
             LOGGER.warn("Regulating terminal of LfGenerator {} is out of voltage: voltage control discarded", getId());
             return;
         }
-        boolean inSameSynchronousComponent = parameters.isBreakers()
-                ? regulatingTerminal.getBusBreakerView().getBus().getSynchronousComponent().getNum() == terminal.getBusBreakerView().getBus().getSynchronousComponent().getNum()
-                : regulatingTerminal.getBusView().getBus().getSynchronousComponent().getNum() == terminal.getBusView().getBus().getSynchronousComponent().getNum();
+        boolean inSameSynchronousComponent = controlledBus.getSynchronousComponent().getNum()
+                == Networks.getBus(terminal, parameters.isBreakers()).getSynchronousComponent().getNum();
         if (!inSameSynchronousComponent) {
             LOGGER.warn("Regulating terminal of LfGenerator {} is not in the same synchronous component: voltage control discarded", getId());
             return;

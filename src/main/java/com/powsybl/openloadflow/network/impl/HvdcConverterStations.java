@@ -57,7 +57,7 @@ public final class HvdcConverterStations {
     }
 
     private static boolean isIsolated(Terminal terminal) {
-        Bus bus = terminal.getBusView().getBus();
+        Bus bus = Networks.getBus(terminal, false);
         if (bus == null) {
             return true;
         }

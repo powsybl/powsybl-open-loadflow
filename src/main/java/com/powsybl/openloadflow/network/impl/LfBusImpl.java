@@ -14,6 +14,7 @@ import com.powsybl.iidm.network.*;
 import com.powsybl.iidm.network.extensions.LoadAsymmetrical;
 import com.powsybl.iidm.network.extensions.ReferenceTerminals;
 import com.powsybl.iidm.network.extensions.SlackTerminal;
+import com.powsybl.iidm.network.util.HypotheticalTopology;
 import com.powsybl.openloadflow.network.*;
 import com.powsybl.openloadflow.util.PerUnit;
 import com.powsybl.security.results.BusResult;
@@ -196,8 +197,8 @@ public class LfBusImpl extends AbstractLfBus {
                         .collect(Collectors.toList());
             }
         } else {
-            return bus.getVoltageLevel().getBusBreakerView().getBusesFromBusViewBusId(bus.getId())
-                    .stream().map(b -> new BusResult(getVoltageLevelId(), b.getId(), v, Math.toDegrees(angle))).collect(Collectors.toList());
+            return getConfiguredBusIds(bus)
+                    .stream().map(busId -> new BusResult(getVoltageLevelId(), busId, v, Math.toDegrees(angle))).collect(Collectors.toList());
         }
     }
 
@@ -239,6 +240,26 @@ public class LfBusImpl extends AbstractLfBus {
     }
 
     public ViolationLocation getViolationLocation() {
+        return computeViolationLocation();
+    }
+
+    /**
+     * The ids of the buses of the bus/breaker view merged in a bus of the bus view of a voltage level with a
+     * bus/breaker topology. The bus may be a bus of a hypothetical topology: it is not looked for in the network.
+     */
+    private static List<String> getConfiguredBusIds(Bus mergedBus) {
+        if (mergedBus instanceof HypotheticalTopology.HypotheticalBus) {
+            return mergedBus.getConnectedTerminalStream()
+                    .map(t -> t.getBusBreakerView().getConnectableBus().getId())
+                    .distinct()
+                    .toList();
+        }
+        return mergedBus.getVoltageLevel().getBusBreakerView().getBusStreamFromBusViewBusId(mergedBus.getId())
+                .map(Identifiable::getId)
+                .toList();
+    }
+
+    private ViolationLocation computeViolationLocation() {
         TopologyKind topologyKind = getBus().getVoltageLevel().getTopologyKind();
         if (violationLocation == null) {
             violationLocation = switch (topologyKind) {
@@ -249,14 +270,11 @@ public class LfBusImpl extends AbstractLfBus {
                 case BUS_BREAKER -> {
                     // are we in breaker mode ?
                     var busBreakerView = getBus().getVoltageLevel().getBusBreakerView();
-                    if (getBus() == busBreakerView.getBus(getBus().getId())) {
+                    if (busBreakerView.getBus(getBus().getId()) != null) {
                         yield new BusBreakerViolationLocation(List.of(getBus().getId()));
                     } else {
                         // Bus is a merged bus from thebus view
-                        List<String> busIds = busBreakerView
-                                .getBusStreamFromBusViewBusId(getBus().getId())
-                                .map(Identifiable::getId)
-                                .sorted().toList();
+                        List<String> busIds = getConfiguredBusIds(getBus()).stream().sorted().toList();
                         yield busIds.isEmpty() ? null : new BusBreakerViolationLocation(busIds);
                     }
                 }

@@ -1245,4 +1245,51 @@ class DcSensitivityAnalysisActionsTest extends AbstractSensitivityAnalysisTest {
             }
         });
     }
+
+    /**
+     * A sensitivity analysis whose actions may close a branch does not create any variant of the network, and does
+     * not modify it: the LF network is built on a hypothetical topology.
+     */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void testNoVariantIsCreatedToReconnectABranch(boolean dc) {
+        Network network = FourBusNetworkFactory.create();
+        network.getLine("l14").disconnect();
+        List<String> createdVariants = new java.util.ArrayList<>();
+        network.addListener(new com.powsybl.iidm.network.NetworkListener() {
+            @Override
+            public void onVariantCreated(String sourceVariantId, String targetVariantId) {
+                createdVariants.add(targetVariantId);
+            }
+        });
+        SensitivityAnalysisParameters sensiParameters = createParameters(dc, "b1_vl_0", true)
+                .setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.CONTINGENCIES_AND_OPERATOR_STRATEGIES);
+        sensiParameters.getLoadFlowParameters().setBalanceType(LoadFlowParameters.BalanceType.PROPORTIONAL_TO_GENERATION_P_MAX);
+        List<Contingency> contingencies = List.of(new Contingency("l23", new BranchContingency("l23")));
+        List<SensitivityFactor> factors = createFactorMatrix(List.of(network.getGenerator("g2")), network.getBranchStream().toList());
+        List<OperatorStrategy> operatorStrategies = List.of(
+                new OperatorStrategy("close l14", ContingencyContext.specificContingency("l23"), new TrueCondition(), List.of("close l14")));
+        List<Action> actions = List.of(new TerminalsConnectionAction("close l14", "l14", false));
+        SensitivityAnalysisResult result = sensiRunner.run(network, factors, new SensitivityAnalysisRunParameters()
+                .setContingencies(contingencies)
+                .setParameters(sensiParameters)
+                .setOperatorStrategies(operatorStrategies)
+                .setActions(actions));
+
+        assertSame(SensitivityAnalysisResult.Status.SUCCESS, result.getStateStatus(new SensitivityState("l23", "close l14")));
+        assertEquals(List.of(), createdVariants);
+        assertEquals(1, network.getVariantManager().getVariantIds().size());
+        assertEquals(false, network.getLine("l14").getTerminal1().isConnected());
+
+        // same results as an analysis without action on a network where the line is connected
+        Network reference = FourBusNetworkFactory.create();
+        SensitivityAnalysisResult expected = sensiRunner.run(reference, factors, new SensitivityAnalysisRunParameters()
+                .setContingencies(contingencies)
+                .setParameters(sensiParameters.setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.NONE)));
+        for (SensitivityFactor factor : factors) {
+            assertEquals(expected.getFunctionReferenceValue(SensitivityState.postContingency("l23"), factor.getFunctionId(), factor.getFunctionType()),
+                    result.getFunctionReferenceValue(new SensitivityState("l23", "close l14"), factor.getFunctionId(), factor.getFunctionType()),
+                    dc ? LoadFlowAssert.DELTA_POWER : 1e-2, factor.getFunctionId());
+        }
+    }
 }

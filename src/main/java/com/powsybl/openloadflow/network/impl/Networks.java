@@ -10,6 +10,8 @@ package com.powsybl.openloadflow.network.impl;
 import com.powsybl.commons.PowsyblException;
 import com.powsybl.commons.report.ReportNode;
 import com.powsybl.iidm.network.*;
+import com.powsybl.iidm.network.util.HypotheticalTopology;
+import com.powsybl.iidm.network.util.TopologyHypothesis;
 import com.powsybl.openloadflow.graph.GraphConnectivity;
 import com.powsybl.openloadflow.network.*;
 
@@ -223,10 +225,162 @@ public final class Networks {
         return loadWithReconnectableElements(network, topoConfig, networkParameters, reportNode, false);
     }
 
+    /**
+     * Loads the LF networks with the switches which may be operated and the branches which may be closed during the
+     * simulation. The network is <b>not modified</b> and no variant is created: the LF networks are built on the
+     * hypothetical topology the network would have with these switches retained and closed and these branches
+     * connected.
+     */
     public static LfNetworkList loadWithReconnectableElements(Network network, LfTopoConfig topoConfig, LfNetworkParameters networkParameters,
                                                               ReportNode reportNode, boolean keepForPermanentContingency) {
-        return loadWithReconnectableElements(network, topoConfig, networkParameters, new LfNetworkList.VariantCloner(network),
-                LfNetworkList.DefaultVariantCleaner::new, reportNode, keepForPermanentContingency);
+        LfTopoConfig modifiedTopoConfig = getModifiedTopoConfig(network, topoConfig, networkParameters);
+        if (!modifiedTopoConfig.isBreaker() && modifiedTopoConfig.getBranchIdsToClose().isEmpty()) {
+            return new LfNetworkList(load(network, topoConfig, networkParameters, reportNode));
+        }
+        if (!networkParameters.isBreakers() && modifiedTopoConfig.isBreaker()) {
+            throw new PowsyblException("LF networks have to be built from bus/breaker view");
+        }
+
+        // the topology the network would have with all the switches that could be open or closed retained, and with
+        // the switches and the branches that could be closed during the simulation closed
+        TopologyHypothesis.Builder hypothesisBuilder = TopologyHypothesis.builder();
+        Set<String> retainedSwitchIds = new HashSet<>();
+        Set<String> closedBranchesOrSwitches = new LinkedHashSet<>();
+        modifiedTopoConfig.getSwitchesToOpen().forEach(sw -> retainedSwitchIds.add(sw.getId()));
+        modifiedTopoConfig.getSwitchesToClose().forEach(sw -> {
+            retainedSwitchIds.add(sw.getId());
+            hypothesisBuilder.withSwitchOpen(sw.getId(), false);
+            closedBranchesOrSwitches.add(sw.getId());
+        });
+        modifiedTopoConfig.getBranchIdsToClose().stream().map(network::getBranch).forEach(branch -> {
+            hypothesisBuilder.withTerminalConnected(branch.getTerminal1(), true);
+            hypothesisBuilder.withTerminalConnected(branch.getTerminal2(), true);
+            closedBranchesOrSwitches.add(branch.getId());
+        });
+        TopologyHypothesis hypothesis = hypothesisBuilder.build();
+        HypotheticalTopology topology = networkParameters.isBreakers()
+                ? HypotheticalTopology.computeBusBreakerView(network, hypothesis, sw -> retainedSwitchIds.contains(sw.getId()))
+                : HypotheticalTopology.compute(network, hypothesis);
+
+        // the topology is the one of the LF networks of this thread until the list is closed
+        HypotheticalTopology previousTopology = HYPOTHETICAL_TOPOLOGY.get();
+        HYPOTHETICAL_TOPOLOGY.set(topology);
+        try {
+            // save IDs before restoreInitialTopology mutates the set
+            List<String> permanentContingencyBranchIds = keepForPermanentContingency
+                    ? new ArrayList<>(closedBranchesOrSwitches)
+                    : Collections.emptyList();
+
+            List<LfNetwork> lfNetworks = load(network, modifiedTopoConfig, networkParameters, reportNode);
+
+            if (!keepForPermanentContingency && !closedBranchesOrSwitches.isEmpty()) {
+                for (LfNetwork lfNetwork : lfNetworks) {
+                    // disable all buses and branches not connected to main component (because of switch to close)
+                    restoreInitialTopology(lfNetwork, closedBranchesOrSwitches, networkParameters);
+                }
+            }
+            return new LfNetworkList(lfNetworks, new HypotheticalTopologyCleaner(topology, previousTopology), permanentContingencyBranchIds);
+        } catch (RuntimeException e) {
+            restoreTopology(topology, previousTopology);
+            throw e;
+        }
+    }
+
+    // the hypothetical topology the LF networks of the current thread are built on (null if it is the one of the network)
+    private static final ThreadLocal<HypotheticalTopology> HYPOTHETICAL_TOPOLOGY = new ThreadLocal<>();
+
+    private static void restoreTopology(HypotheticalTopology topology, HypotheticalTopology previousTopology) {
+        if (HYPOTHETICAL_TOPOLOGY.get() == topology) {
+            if (previousTopology != null) {
+                HYPOTHETICAL_TOPOLOGY.set(previousTopology);
+            } else {
+                HYPOTHETICAL_TOPOLOGY.remove();
+            }
+        }
+    }
+
+    /**
+     * Stops using a hypothetical topology when the LF networks built on it are closed
+     */
+    private record HypotheticalTopologyCleaner(HypotheticalTopology topology, HypotheticalTopology previousTopology) implements LfNetworkList.VariantCleaner {
+
+        @Override
+        public void clean() {
+            restoreTopology(topology, previousTopology);
+        }
+
+        @Override
+        public String getTmpVariantId() {
+            return null; // no variant is created
+        }
+    }
+
+    /**
+     * The hypothetical topology to read the given view of the network in, null if it has to be read in the network
+     */
+    private static HypotheticalTopology getHypotheticalTopology(Network network, boolean breakers) {
+        HypotheticalTopology topology = HYPOTHETICAL_TOPOLOGY.get();
+        if (topology == null || topology.getNetwork() != network) {
+            return null;
+        }
+        if (topology.isBusBreakerView() == breakers) {
+            return topology;
+        }
+        // a bus/breaker view also gives the bus view; a bus view does not give the bus/breaker view
+        return breakers ? null : topology.getBusViewTopology();
+    }
+
+    private static LfTopoConfig getModifiedTopoConfig(Network network, LfTopoConfig topoConfig, LfNetworkParameters networkParameters) {
+        if (networkParameters.isSimulateAutomationSystems()) {
+            LfTopoConfig modifiedTopoConfig = new LfTopoConfig(topoConfig);
+            addElementsToOperateByAutomationSystem(network, modifiedTopoConfig);
+            if (modifiedTopoConfig.isBreaker()) {
+                networkParameters.setBreakers(true);
+            }
+            return modifiedTopoConfig;
+        }
+        return topoConfig;
+    }
+
+    /**
+     * The switches of the bus/breaker view the LF networks are built on
+     */
+    public static List<Switch> getBusBreakerViewSwitches(Network network) {
+        HypotheticalTopology topology = getHypotheticalTopology(network, true);
+        List<Switch> switches = new ArrayList<>();
+        if (topology != null) {
+            topology.getSwitchIds().forEach(switchId -> switches.add(network.getSwitch(switchId)));
+        } else {
+            for (VoltageLevel vl : network.getVoltageLevels()) {
+                vl.getBusBreakerView().getSwitches().forEach(switches::add);
+            }
+        }
+        return switches;
+    }
+
+    public static Bus getSwitchBus1(Switch sw) {
+        HypotheticalTopology topology = getHypotheticalTopology(sw.getVoltageLevel().getNetwork(), true);
+        return topology != null ? topology.getSwitchBus1(sw.getId()).orElse(null) : sw.getVoltageLevel().getBusBreakerView().getBus1(sw.getId());
+    }
+
+    public static Bus getSwitchBus2(Switch sw) {
+        HypotheticalTopology topology = getHypotheticalTopology(sw.getVoltageLevel().getNetwork(), true);
+        return topology != null ? topology.getSwitchBus2(sw.getId()).orElse(null) : sw.getVoltageLevel().getBusBreakerView().getBus2(sw.getId());
+    }
+
+    /**
+     * Whether a switch is open in the topology the LF networks are built on
+     */
+    public static boolean isOpen(Switch sw) {
+        HypotheticalTopology topology = getHypotheticalTopology(sw.getVoltageLevel().getNetwork(), true);
+        return topology != null ? topology.isOpen(sw) : sw.isOpen();
+    }
+
+    /**
+     * Whether a terminal is connected in the topology the LF networks are built on
+     */
+    public static boolean isConnected(Terminal terminal, boolean breakers) {
+        return getBus(terminal, breakers) != null;
     }
 
     public static LfNetworkList loadWithReconnectableElements(Network network, LfTopoConfig topoConfig, LfNetworkParameters networkParameters,
@@ -282,6 +436,10 @@ public final class Networks {
     }
 
     public static Iterable<Bus> getBuses(Network network, boolean breaker) {
+        HypotheticalTopology topology = getHypotheticalTopology(network, breaker);
+        if (topology != null) {
+            return new ArrayList<>(topology.getBuses());
+        }
         return breaker ? network.getBusBreakerView().getBuses()
                        : network.getBusView().getBuses();
     }
@@ -291,6 +449,10 @@ public final class Networks {
     }
 
     public static Bus getBus(Terminal terminal, boolean breakers) {
+        HypotheticalTopology topology = getHypotheticalTopology(terminal.getVoltageLevel().getNetwork(), breakers);
+        if (topology != null) {
+            return topology.getBus(terminal).orElse(null);
+        }
         return breakers ? terminal.getBusBreakerView().getBus()
                         : terminal.getBusView().getBus();
     }

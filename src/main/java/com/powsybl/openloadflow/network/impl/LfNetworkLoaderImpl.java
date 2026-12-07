@@ -745,7 +745,7 @@ public class LfNetworkLoaderImpl implements LfNetworkLoader<Network> {
         List<Bus> boundaryBuses = area.getAreaBoundaryStream()
                 .map(areaBoundary -> areaBoundary.getTerminal()
                         .orElseGet(() -> areaBoundary.getBoundary().orElseThrow().getBoundaryLine().getTerminal()))
-                .map(t -> t.getBusView().getBus())
+                .map(t -> Networks.getBus(t, false))
                 .filter(Objects::nonNull)
                 .toList();
 
@@ -820,9 +820,8 @@ public class LfNetworkLoaderImpl implements LfNetworkLoader<Network> {
                                        LfNetworkParameters parameters, LfNetworkLoadingReport report) {
         if (switches != null) {
             for (Switch sw : switches) {
-                VoltageLevel vl = sw.getVoltageLevel();
-                Bus bus1 = vl.getBusBreakerView().getBus1(sw.getId());
-                Bus bus2 = vl.getBusBreakerView().getBus2(sw.getId());
+                Bus bus1 = Networks.getSwitchBus1(sw);
+                Bus bus2 = Networks.getSwitchBus2(sw);
                 LfBus lfBus1 = lfNetwork.getBusById(bus1.getId());
                 LfBus lfBus2 = lfNetwork.getBusById(bus2.getId());
                 LfSwitch lfSwitch = new LfSwitch(lfNetwork, lfBus1, lfBus2, sw, parameters);
@@ -853,7 +852,7 @@ public class LfNetworkLoaderImpl implements LfNetworkLoader<Network> {
                 LOGGER.warn("Phase controller branch '{}' is open: phase control discarded", controllerBranch.getId());
                 return;
             }
-            if (ptc.getRegulationTerminal().getBusView().getBus() == null) {
+            if (Networks.getBus(ptc.getRegulationTerminal(), false) == null) {
                 LOGGER.warn("Regulating terminal of phase controller branch '{}' is out of voltage: phase control discarded", controllerBranch.getId());
                 return;
             }
@@ -1749,15 +1748,13 @@ public class LfNetworkLoaderImpl implements LfNetworkLoader<Network> {
 
         Map<Pair<Integer, Integer>, List<Switch>> switchesByCc = new HashMap<>();
         if (parameters.isBreakers()) {
-            for (VoltageLevel vl : network.getVoltageLevels()) {
-                for (Switch sw : vl.getBusBreakerView().getSwitches()) {
-                    if (!sw.isOpen()) { // only create closed switches as in security analysis we can only open switches
-                        Bus bus1 = vl.getBusBreakerView().getBus1(sw.getId());
-                        Component cc = bus1.getConnectedComponent();
-                        Component sc = bus1.getSynchronousComponent();
-                        if (cc != null && sc != null) {
-                            switchesByCc.computeIfAbsent(Pair.of(cc.getNum(), sc.getNum()), k -> new ArrayList<>()).add(sw);
-                        }
+            for (Switch sw : Networks.getBusBreakerViewSwitches(network)) {
+                if (!Networks.isOpen(sw)) { // only create closed switches as in security analysis we can only open switches
+                    Bus bus1 = Networks.getSwitchBus1(sw);
+                    Component cc = bus1.getConnectedComponent();
+                    Component sc = bus1.getSynchronousComponent();
+                    if (cc != null && sc != null) {
+                        switchesByCc.computeIfAbsent(Pair.of(cc.getNum(), sc.getNum()), k -> new ArrayList<>()).add(sw);
                     }
                 }
             }
