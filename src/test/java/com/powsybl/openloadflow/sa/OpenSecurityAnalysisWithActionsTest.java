@@ -48,6 +48,7 @@ import com.powsybl.security.SecurityAnalysisResult;
 import com.powsybl.security.SecurityAnalysisRunParameters;
 import com.powsybl.security.monitor.StateMonitor;
 import com.powsybl.security.results.BranchResult;
+import com.powsybl.security.results.BusResult;
 import com.powsybl.security.results.OperatorStrategyResult;
 import com.powsybl.security.results.PostContingencyResult;
 import com.powsybl.security.results.PreContingencyResult;
@@ -1902,6 +1903,45 @@ class OpenSecurityAnalysisWithActionsTest extends AbstractOpenSecurityAnalysisTe
         assertEquals(200.0, operatorStrategyResult2.getNetworkResult().getBranchResult("l12Bis").getP1(), DELTA_POWER);
         assertEquals(195.60, operatorStrategyResult2.getNetworkResult().getBranchResult("l34").getP1(), DELTA_POWER);
         assertEquals(104.40, operatorStrategyResult2.getNetworkResult().getBranchResult("l14").getP1(), DELTA_POWER);
+    }
+
+    @Test
+    void testPreContingencyOperatorStrategy() {
+        // an operator strategy without contingency is simulated on the pre-contingency state
+        Network network = EurostagTutorialExample1Factory.create();
+        List<StateMonitor> monitors = List.of(new StateMonitor(ContingencyContext.all(), Set.of("NHV1_NHV2_2"), Set.of("VLHV1", "VLHV2", "VLLOAD"), Set.of()));
+        List<Contingency> contingencies = List.of(Contingency.line("NHV1_NHV2_1"));
+        Action openLine = new TerminalsConnectionAction("openLine", "NHV1_NHV2_1", true);
+        OperatorStrategy preContingencyStrategy = new OperatorStrategy("preContingencyStrategy", ContingencyContext.none(), new TrueCondition(), List.of("openLine"));
+        SecurityAnalysisParameters securityAnalysisParameters = new SecurityAnalysisParameters();
+
+        SecurityAnalysisResult resultWithoutStrategy = runSecurityAnalysis(network, contingencies, monitors, securityAnalysisParameters,
+                List.of(), List.of(), ReportNode.NO_OP);
+        SecurityAnalysisResult result = runSecurityAnalysis(network, contingencies, monitors, securityAnalysisParameters,
+                List.of(preContingencyStrategy), List.of(openLine), ReportNode.NO_OP);
+
+        // opening the line in the pre-contingency state gives the state after the contingency on this line
+        OperatorStrategyResult strategyResult = getOperatorStrategyResult(result, "preContingencyStrategy");
+        assertEquals(PostContingencyComputationStatus.CONVERGED, strategyResult.getStatus());
+        PostContingencyResult postContingencyResult = getPostContingencyResult(resultWithoutStrategy, "NHV1_NHV2_1");
+        assertFalse(strategyResult.getNetworkResult().getBusResults().isEmpty());
+        assertEquals(postContingencyResult.getNetworkResult().getBusResults().size(), strategyResult.getNetworkResult().getBusResults().size());
+        for (BusResult expected : postContingencyResult.getNetworkResult().getBusResults()) {
+            BusResult actual = strategyResult.getNetworkResult().getBusResult(expected.getBusId());
+            assertEquals(expected.getV(), actual.getV(), 1e-2);
+            assertEquals(expected.getAngle(), actual.getAngle(), 1e-2);
+        }
+        assertEquals(postContingencyResult.getNetworkResult().getBranchResult("NHV1_NHV2_2").getP1(),
+                strategyResult.getNetworkResult().getBranchResult("NHV1_NHV2_2").getP1(), 1e-1);
+        // and the pre-contingency state is not the one of the base case
+        assertNotEquals(result.getPreContingencyResult().getNetworkResult().getBranchResult("NHV1_NHV2_2").getP1(),
+                strategyResult.getNetworkResult().getBranchResult("NHV1_NHV2_2").getP1(), 1);
+
+        // the base case and the contingency are simulated as without the strategy
+        assertEquals(resultWithoutStrategy.getPreContingencyResult().getNetworkResult().getBranchResult("NHV1_NHV2_2").getP1(),
+                result.getPreContingencyResult().getNetworkResult().getBranchResult("NHV1_NHV2_2").getP1(), 1e-6);
+        assertEquals(postContingencyResult.getNetworkResult().getBranchResult("NHV1_NHV2_2").getP1(),
+                getPostContingencyResult(result, "NHV1_NHV2_1").getNetworkResult().getBranchResult("NHV1_NHV2_2").getP1(), 1e-2);
     }
 
     @Test

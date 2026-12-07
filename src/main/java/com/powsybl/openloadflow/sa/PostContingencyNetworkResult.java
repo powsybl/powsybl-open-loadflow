@@ -44,7 +44,7 @@ public class PostContingencyNetworkResult extends AbstractNetworkResult {
                                         ModifiedMonitoredElementsParameters modifiedMonitoredElementsParameters) {
         super(network, monitorIndexes, createResultExtension, loadFlowModel, dcPowerFactor);
         this.preContingencyNetworkResult = Objects.requireNonNull(preContingencyNetworkResult);
-        this.contingency = Objects.requireNonNull(contingency);
+        this.contingency = contingency; // null for an operator strategy on the pre-contingency state
         this.modifiedMonitoredElementsParameters = modifiedMonitoredElementsParameters;
     }
 
@@ -64,7 +64,8 @@ public class PostContingencyNetworkResult extends AbstractNetworkResult {
         var preContingencyBranchResult = preContingencyNetworkResult.getBranchResult(branch.getId());
         double preContingencyBranchP1 = preContingencyBranchResult != null ? preContingencyBranchResult.getP1() : Double.NaN;
         double preContingencyBranchOfContingencyP1 = Double.NaN;
-        if (contingency.getElements().size() == 1) {
+        // no contingency: operator strategy on the pre-contingency state
+        if (contingency != null && contingency.getElements().size() == 1) {
             ContingencyElement contingencyElement = contingency.getElements().getFirst();
             if (contingencyElement.getType() == ContingencyElementType.BRANCH
                     || contingencyElement.getType() == ContingencyElementType.LINE
@@ -160,8 +161,14 @@ public class PostContingencyNetworkResult extends AbstractNetworkResult {
 
     public void update(Predicate<LfBranch> isBranchDisabled) {
         clear();
-        StateMonitor stateMonitor = monitorIndex.getSpecificStateMonitors().get(contingency.getId());
-        if (stateMonitor != null) {
+        // no contingency: operator strategy on the pre-contingency state
+        StateMonitor stateMonitor = contingency != null ? monitorIndex.getSpecificStateMonitors().get(contingency.getId()) : null;
+        if (contingency == null) {
+            Map<String, LfBranch.LfBranchResults> zeroImpedanceFlows = storeResultsForZeroImpedanceBranches(zeroImpedanceMonitorIndex.getNoneStateMonitor(), network);
+            addResults(monitorIndex.getNoneStateMonitor(), isBranchDisabled, zeroImpedanceFlows);
+            zeroImpedanceFlows = storeResultsForZeroImpedanceBranches(zeroImpedanceMonitorIndex.getAllStateMonitor(), network);
+            addResults(monitorIndex.getAllStateMonitor(), isBranchDisabled, zeroImpedanceFlows);
+        } else if (stateMonitor != null) {
             Map<String, LfBranch.LfBranchResults> zeroImpedanceFlows = storeResultsForZeroImpedanceBranches(zeroImpedanceMonitorIndex.getSpecificStateMonitors().get(contingency.getId()), network);
             addResults(stateMonitor, isBranchDisabled, zeroImpedanceFlows);
         } else {

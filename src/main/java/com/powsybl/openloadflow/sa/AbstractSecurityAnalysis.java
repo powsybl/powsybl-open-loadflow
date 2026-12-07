@@ -16,6 +16,7 @@ import com.powsybl.computation.ComputationManager;
 import com.powsybl.contingency.ContingenciesProvider;
 import com.powsybl.contingency.Contingency;
 import com.powsybl.contingency.ContingencyContext;
+import com.powsybl.contingency.ContingencyContextType;
 import com.powsybl.contingency.strategy.ConditionalActions;
 import com.powsybl.contingency.strategy.OperatorStrategy;
 import com.powsybl.contingency.strategy.condition.*;
@@ -199,7 +200,9 @@ public abstract class AbstractSecurityAnalysis<V extends Enum<V> & Quantity, E e
                 createParameters(lfParameters, lfParametersExt, partitionTopoConfig.isBreaker(), isAreaInterchangeControl(lfParametersExt, contingencies));
             ContingencyMultiThreadHelper.ContingencyRunner<P> contingencyRunner = (partitionNum, lfNetworks, propagatedContingencies, parameters) ->
                     partitionResults.set(partitionNum, runSimulationsOnAllComponents(
-                            lfNetworks, propagatedContingencies, parameters, securityAnalysisParameters, operatorStrategies,
+                            lfNetworks, propagatedContingencies, parameters, securityAnalysisParameters,
+                            // the operator strategies of the pre-contingency state are simulated once, by the first partition
+                            partitionNum == 0 ? operatorStrategies : withoutPreContingencyOperatorStrategies(operatorStrategies),
                             actions, limitScalings, lfParameters));
             ContingencyMultiThreadHelper.ReportMerger reportMerger = ContingencyMultiThreadHelper::mergeReportThreadResults;
             ContingencyMultiThreadHelper.createLFNetworksPerContingencyPartitionAndRunAnalysis(network, workingVariantId, contingenciesPartitions, creationParameters, topoConfig,
@@ -491,6 +494,15 @@ public abstract class AbstractSecurityAnalysis<V extends Enum<V> & Quantity, E e
         return zeroImpedanceStateMonitors;
     }
 
+    private static List<OperatorStrategy> withoutPreContingencyOperatorStrategies(List<OperatorStrategy> operatorStrategies) {
+        return operatorStrategies.stream()
+                .filter(operatorStrategy -> operatorStrategy.getContingencyContext().getContextType() != ContingencyContextType.NONE)
+                .map(operatorStrategy -> operatorStrategy.getContingencyContext().getContextType() == ContingencyContextType.ALL
+                        ? new OperatorStrategy(operatorStrategy.getId(), ContingencyContext.onlyContingencies(), operatorStrategy.getConditionalActions())
+                        : operatorStrategy)
+                .toList();
+    }
+
     protected P copyParameters(P parameters) {
         return parameters;
     }
@@ -552,6 +564,26 @@ public abstract class AbstractSecurityAnalysis<V extends Enum<V> & Quantity, E e
 
                 // save base state for later restoration after each contingency
                 NetworkState networkState = NetworkState.save(lfNetwork);
+
+                // operator strategies of the pre-contingency state (contingency context NONE or ALL)
+                List<Indexed<OperatorStrategy>> preContingencyOperatorStrategies = operatorStrategiesByContingencyId.get(null);
+                if (preContingencyOperatorStrategies != null) {
+                    LimitViolationsResult preContingencyLimitViolations = new LimitViolationsResult(preContingencyLimitViolationManager.getLimitViolations());
+                    for (Indexed<OperatorStrategy> operatorStrategy : preContingencyOperatorStrategies) {
+                        ReportNode osSimReportNode = Reports.createOperatorStrategySimulation(preContSimReportNode, operatorStrategy.value().getId());
+                        lfNetwork.setReportNode(osSimReportNode);
+                        runActionSimulation(lfNetwork, context,
+                            operatorStrategy.value(), preContingencyLimitViolationManager,
+                            securityAnalysisParameters, lfActionById,
+                            createResultExtension, null, null,
+                            preContingencyNetworkResult, preContingencyLimitViolations,
+                            p.getNetworkParameters(), limitScalings)
+                            .ifPresent(operatorStrategyResults::add);
+                        // restore base state
+                        networkState.restore();
+                    }
+                    lfNetwork.setReportNode(preContSimReportNode);
+                }
 
                 // Reset parameters for next component
                 Consumer<P> componentParametersResetter = createParametersResetter(p);
