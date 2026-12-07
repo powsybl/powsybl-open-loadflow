@@ -1905,6 +1905,81 @@ class OpenSecurityAnalysisWithActionsTest extends AbstractOpenSecurityAnalysisTe
         assertEquals(104.40, operatorStrategyResult2.getNetworkResult().getBranchResult("l14").getP1(), DELTA_POWER);
     }
 
+    private static Generator addGeneratorAtLoadBus(Network network, double targetP, double targetV) {
+        return network.getVoltageLevel("VLLOAD").newGenerator()
+                .setId("GEN_LOAD")
+                .setBus("NLOAD")
+                .setConnectableBus("NLOAD")
+                .setMinP(10)
+                .setMaxP(200)
+                .setTargetP(targetP)
+                .setTargetV(targetV)
+                .setTargetQ(30)
+                .setVoltageRegulatorOn(true)
+                .add();
+    }
+
+    @Test
+    void testGeneratorActionStartingAGeneratorStartsItsVoltageControl() {
+        // a generator which is not started when the network is loaded (zero target P) does not control voltage, but
+        // it must if an action starts it: the operator strategy has to give the result of a load flow run on the
+        // network on which the action is applied
+        Network network = EurostagTutorialExample1Factory.create();
+        addGeneratorAtLoadBus(network, 0, 155);
+        LoadFlowParameters parameters = new LoadFlowParameters().setDistributedSlack(false);
+        SecurityAnalysisParameters securityAnalysisParameters = new SecurityAnalysisParameters().setLoadFlowParameters(parameters);
+        List<StateMonitor> monitors = List.of(new StateMonitor(ContingencyContext.all(), Set.of(), Set.of("VLLOAD", "VLHV2"), Set.of()));
+        Action startGenerator = new GeneratorActionBuilder()
+                .withId("startGenerator")
+                .withGeneratorId("GEN_LOAD")
+                .withActivePowerRelativeValue(false)
+                .withActivePowerValue(100)
+                .build();
+        OperatorStrategy strategy = new OperatorStrategy("strategy", ContingencyContext.none(), new TrueCondition(), List.of("startGenerator"));
+
+        SecurityAnalysisResult result = runSecurityAnalysis(network, List.of(), monitors, securityAnalysisParameters,
+                List.of(strategy), List.of(startGenerator), ReportNode.NO_OP);
+        OperatorStrategyResult strategyResult = getOperatorStrategyResult(result, "strategy");
+        assertEquals(PostContingencyComputationStatus.CONVERGED, strategyResult.getStatus());
+        // in the base case the generator is not started: it does not hold the voltage
+        assertNotEquals(155, result.getPreContingencyResult().getNetworkResult().getBusResult("NLOAD").getV(), 1);
+
+        // reference: the same network with the generator started
+        network.getGenerator("GEN_LOAD").setTargetP(100);
+        SecurityAnalysisResult expected = runSecurityAnalysis(network, List.of(), monitors, securityAnalysisParameters,
+                List.of(), List.of(), ReportNode.NO_OP);
+        assertEquals(155, expected.getPreContingencyResult().getNetworkResult().getBusResult("NLOAD").getV(), 1e-3);
+        assertEquals(155, strategyResult.getNetworkResult().getBusResult("NLOAD").getV(), 1e-3);
+        assertEquals(expected.getPreContingencyResult().getNetworkResult().getBusResult("NHV2").getAngle(),
+                strategyResult.getNetworkResult().getBusResult("NHV2").getAngle(), 1e-3);
+        assertEquals(expected.getPreContingencyResult().getNetworkResult().getBusResult("NHV2").getV(),
+                strategyResult.getNetworkResult().getBusResult("NHV2").getV(), 1e-3);
+    }
+
+    @Test
+    void testStandByGeneratorDoesNotHideTransformerVoltageControl() {
+        // a generator which is not started is kept in stand-by to be able to control voltage if it is started: this
+        // must not hide the voltage control of a transformer on the same bus
+        LoadFlowParameters parameters = new LoadFlowParameters().setDistributedSlack(false).setTransformerVoltageControlOn(true);
+
+        Network reference = EurostagTutorialExample1Factory.create();
+        addGeneratorAtLoadBus(reference, 0, 155).setVoltageRegulatorOn(false);
+        reference.getTwoWindingsTransformer("NHV2_NLOAD").getRatioTapChanger().setRegulating(true).setTargetV(130).setTargetDeadband(0);
+        assertTrue(loadFlowRunner.run(reference, parameters).isFullyConverged());
+
+        Network network = EurostagTutorialExample1Factory.create();
+        addGeneratorAtLoadBus(network, 0, 155);
+        network.getTwoWindingsTransformer("NHV2_NLOAD").getRatioTapChanger().setRegulating(true).setTargetV(130).setTargetDeadband(0);
+        assertTrue(loadFlowRunner.run(network, parameters).isFullyConverged());
+
+        assertEquals(reference.getTwoWindingsTransformer("NHV2_NLOAD").getRatioTapChanger().getSolvedTapPosition(),
+                network.getTwoWindingsTransformer("NHV2_NLOAD").getRatioTapChanger().getSolvedTapPosition());
+        assertEquals(reference.getBusBreakerView().getBus("NLOAD").getV(), network.getBusBreakerView().getBus("NLOAD").getV(), 1e-6);
+        // the transformer changed its tap to control the voltage
+        assertNotEquals(network.getTwoWindingsTransformer("NHV2_NLOAD").getRatioTapChanger().getTapPosition(),
+                network.getTwoWindingsTransformer("NHV2_NLOAD").getRatioTapChanger().getSolvedTapPosition());
+    }
+
     @Test
     void testGeneratorActionStoppingAGeneratorStopsItsVoltageControl() {
         // a generator stopped by an action (target P set to zero) must not control voltage any more, as a generator

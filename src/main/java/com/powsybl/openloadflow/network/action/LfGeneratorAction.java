@@ -60,21 +60,40 @@ public class LfGeneratorAction extends AbstractLfAction<GeneratorAction> {
 
     /**
      * As when the network is loaded (see generatorsWithZeroMwTargetAreNotStarted parameter), a generator which is
-     * stopped by the action does not control voltage any more: it would otherwise not give the same result as a
-     * load flow run on a network on which the action is applied.
+     * stopped by the action does not control voltage any more, and a generator which is started by the action controls
+     * voltage: it would otherwise not give the same result as a load flow run on a network on which the action is
+     * applied.
      */
-    private void stopVoltageControlIfNotStarted(double newTargetP, LfNetworkParameters networkParameters) {
-        if (networkParameters.isGeneratorsWithZeroMwTargetAreNotStarted()
-                && Math.abs(newTargetP) < POWER_EPSILON_SI
-                && generator.getMinP() > POWER_EPSILON_SI
-                && generator.getGeneratorControlType() == LfGenerator.GeneratorControlType.VOLTAGE) {
-            generator.setGeneratorControlType(LfGenerator.GeneratorControlType.OFF);
-            LfBus bus = generator.getBus();
+    private void updateVoltageControl(double newTargetP, LfNetworkParameters networkParameters) {
+        if (!networkParameters.isGeneratorsWithZeroMwTargetAreNotStarted() || generator.getMinP() <= POWER_EPSILON_SI) {
+            return;
+        }
+        LfBus bus = generator.getBus();
+        boolean started = Math.abs(newTargetP) >= POWER_EPSILON_SI;
+        if (!started && generator.getGeneratorControlType() == LfGenerator.GeneratorControlType.VOLTAGE) {
+            // stopped: in stand-by
+            generator.setGeneratorControlType(LfGenerator.GeneratorControlType.STANDBY_VOLTAGE);
             bus.getGeneratorVoltageControl().ifPresent(GeneratorVoltageControl::updateReactiveKeys);
             if (bus.getGenerators().stream().noneMatch(gen -> gen.getGeneratorControlType() == LfGenerator.GeneratorControlType.VOLTAGE)) {
                 bus.setGeneratorVoltageControlEnabledAndRecomputeTargetQ(false);
             }
+        } else if (started && generator.getGeneratorControlType() == LfGenerator.GeneratorControlType.STANDBY_VOLTAGE
+                && bus.getGeneratorVoltageControl().isPresent()
+                && isInsideActivePowerLimits(newTargetP, networkParameters)) {
+            // started: the voltage control of its bus is enabled if it was only waiting for a started generator
+            boolean busWasInStandBy = bus.getGenerators().stream().noneMatch(gen -> gen.getGeneratorControlType() == LfGenerator.GeneratorControlType.VOLTAGE);
+            generator.setGeneratorControlType(LfGenerator.GeneratorControlType.VOLTAGE);
+            bus.getGeneratorVoltageControl().ifPresent(GeneratorVoltageControl::updateReactiveKeys);
+            if (busWasInStandBy) {
+                bus.setGeneratorVoltageControlEnabledAndRecomputeTargetQ(true);
+            }
         }
+    }
+
+    private boolean isInsideActivePowerLimits(double newTargetP, LfNetworkParameters networkParameters) {
+        return !(networkParameters.isUseActiveLimits()
+                && networkParameters.isDisableVoltageControlOfGeneratorsOutsideActivePowerLimits()
+                && (newTargetP < generator.getMinP() || newTargetP > generator.getMaxP()));
     }
 
     @Override
@@ -84,7 +103,7 @@ public class LfGeneratorAction extends AbstractLfAction<GeneratorAction> {
             generator.setTargetP(newTargetP);
             generator.setInitialTargetP(newTargetP);
             generator.reApplyActivePowerControlChecks(networkParameters, null);
-            stopVoltageControlIfNotStarted(newTargetP, networkParameters);
+            updateVoltageControl(newTargetP, networkParameters);
             return true;
         }
         return false;

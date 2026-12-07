@@ -32,6 +32,34 @@ public class GeneratorVoltageControl extends VoltageControl<LfBus> implements Lf
         return copiedVc;
     }
 
+    /**
+     * A voltage control whose generators are all in stand-by (not started) does not control anything yet: it must not
+     * hide the other voltage controls (transformer, shunt) of the controlled bus.
+     */
+    @Override
+    public boolean isDisabled() {
+        if (super.isDisabled()) {
+            return true;
+        }
+        return getMergedControllerElements().stream().allMatch(GeneratorVoltageControl::isStandBy);
+    }
+
+    private static boolean isStandBy(LfBus controllerBus) {
+        boolean standBy = false;
+        for (LfGenerator generator : controllerBus.getGenerators()) {
+            switch (generator.getGeneratorControlType()) {
+                case VOLTAGE, MONITORING_VOLTAGE -> {
+                    return false;
+                }
+                case STANDBY_VOLTAGE -> standBy = true;
+                default -> {
+                    // nothing to do
+                }
+            }
+        }
+        return standBy;
+    }
+
     @Override
     public boolean isControllerEnabled(LfBus controllerElement) {
         return controllerElement.isGeneratorVoltageControlEnabled();

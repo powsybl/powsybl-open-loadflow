@@ -18,7 +18,12 @@ import java.util.OptionalDouble;
 public interface LfGenerator extends PropertyBag, LfReferencePriorityInjection, LfCopyable<LfGenerator, LfBus> {
 
     enum GeneratorControlType {
-        OFF, REMOTE_REACTIVE_POWER, VOLTAGE, MONITORING_VOLTAGE
+        OFF, REMOTE_REACTIVE_POWER, VOLTAGE, MONITORING_VOLTAGE,
+        /**
+         * The generator would control voltage but is not started (zero target P): it does not control voltage, but it
+         * will if it is started (by an action).
+         */
+        STANDBY_VOLTAGE
     }
 
     enum ReactiveRangeMode {

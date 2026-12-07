@@ -268,7 +268,13 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
 
     protected void setVoltageControl(double targetV, Terminal terminal, Terminal regulatingTerminal, LfNetworkParameters parameters,
                                      LfNetworkLoadingReport report) {
-        if (!checkVoltageControlConsistency(parameters, report)) {
+        if (!checkIfReactiveRangesAreLargeEnoughForVoltageControl(parameters, report)) {
+            return;
+        }
+        // a generator which is not started does not control voltage, but it is kept in stand-by so that it can if it
+        // is started later (by an action)
+        boolean started = checkIfGeneratorStartedForVoltageControl(parameters, report);
+        if (started && !checkIfGeneratorIsInsideActivePowerLimitsForVoltageControl(parameters, report)) {
             return;
         }
         Bus controlledBus = Networks.getBus(regulatingTerminal, parameters.isBreakers());
@@ -287,7 +293,7 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
         }
         this.controlledBusId = controlledBus.getId();
         this.targetV = targetV / regulatingTerminal.getVoltageLevel().getNominalV();
-        this.generatorControlType = GeneratorControlType.VOLTAGE;
+        this.generatorControlType = started ? GeneratorControlType.VOLTAGE : GeneratorControlType.STANDBY_VOLTAGE;
     }
 
     protected boolean checkVoltageControlConsistency(LfNetworkParameters parameters, LfNetworkLoadingReport report) {

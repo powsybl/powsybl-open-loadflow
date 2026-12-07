@@ -115,9 +115,12 @@ public class LfNetworkLoaderImpl implements LfNetworkLoader<Network> {
 
             List<LfGenerator> voltageControlGenerators = new ArrayList<>(1);
             List<LfGenerator> voltageMonitoringGenerators = new ArrayList<>(1);
+            List<LfGenerator> standByGenerators = new ArrayList<>(0);
             for (var generator : controllerBus.getGenerators()) {
                 if (generator.getGeneratorControlType() == LfGenerator.GeneratorControlType.VOLTAGE) {
                     voltageControlGenerators.add(generator);
+                } else if (generator.getGeneratorControlType() == LfGenerator.GeneratorControlType.STANDBY_VOLTAGE) {
+                    standByGenerators.add(generator);
                 } else if (generator.getGeneratorControlType() == LfGenerator.GeneratorControlType.MONITORING_VOLTAGE) {
                     voltageMonitoringGenerators.add(generator);
                 }
@@ -142,6 +145,9 @@ public class LfNetworkLoaderImpl implements LfNetworkLoader<Network> {
 
             if (!voltageControlGenerators.isEmpty()) {
                 checkAndCreateVoltageControl(controllerBus, voltageControls, voltageControlGenerators, parameters, report);
+            }
+            if (!standByGenerators.isEmpty()) {
+                createStandByVoltageControl(controllerBus, voltageControls, voltageControlGenerators, standByGenerators, parameters);
             }
         }
 
@@ -201,6 +207,49 @@ public class LfNetworkLoaderImpl implements LfNetworkLoader<Network> {
                     vc -> updateGeneratorVoltageControl(vc, controllerBus, controllerTargetV),
                     () -> createGeneratorVoltageControl(controlledBus, controllerBus, controllerTargetV, voltageControls, parameters));
         }
+    }
+
+    /**
+     * Generators which are not started (stand-by) do not control voltage, but they have to be able to if they are
+     * started later: the voltage control of their bus is created, disabled as long as none of them is started. Only
+     * the stand-by generators consistent with this voltage control are kept.
+     */
+    private static void createStandByVoltageControl(LfBus controllerBus, List<GeneratorVoltageControl> voltageControls,
+                                                    List<LfGenerator> voltageControlGenerators, List<LfGenerator> standByGenerators,
+                                                    LfNetworkParameters parameters) {
+        if (!parameters.isGeneratorVoltageRemoteControl()) {
+            for (LfGenerator generator : standByGenerators) {
+                if (generator.getControlledBus() != generator.getBus() && generator instanceof AbstractLfGenerator gen) {
+                    gen.switchToLocalVoltageControl();
+                }
+            }
+        }
+        if (!voltageControlGenerators.isEmpty()) {
+            // the bus already controls voltage: a stand-by generator can only join this voltage control
+            GeneratorVoltageControl voltageControl = controllerBus.getGeneratorVoltageControl().orElse(null);
+            LfBus controlledBus = voltageControlGenerators.get(0).getControlledBus();
+            for (LfGenerator generator : standByGenerators) {
+                if (voltageControl == null || !controllerBus.isGeneratorVoltageControlEnabled() || generator.getControlledBus() != controlledBus) {
+                    generator.setGeneratorControlType(LfGenerator.GeneratorControlType.OFF);
+                }
+            }
+            return;
+        }
+        LfGenerator generator0 = standByGenerators.get(0);
+        LfBus controlledBus = generator0.getControlledBus();
+        double controllerTargetV = generator0.getTargetV();
+        for (LfGenerator generator : standByGenerators) {
+            if (controlledBus == null || generator.getControlledBus() != controlledBus || generator.getTargetV() != controllerTargetV) {
+                generator.setGeneratorControlType(LfGenerator.GeneratorControlType.OFF);
+            }
+        }
+        if (controlledBus == null) {
+            return;
+        }
+        controlledBus.getGeneratorVoltageControl().ifPresentOrElse(
+                vc -> vc.addControllerElement(controllerBus),
+                () -> createGeneratorVoltageControl(controlledBus, controllerBus, controllerTargetV, voltageControls, parameters));
+        controllerBus.setGeneratorVoltageControlEnabledAndRecomputeTargetQ(false);
     }
 
     private static void createGeneratorVoltageControl(LfBus controlledBus, LfBus controllerBus, double controllerTargetV, List<GeneratorVoltageControl> voltageControls,
