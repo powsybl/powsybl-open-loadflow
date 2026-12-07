@@ -15,10 +15,7 @@ import com.powsybl.openloadflow.network.impl.LfBranchImpl;
 import com.powsybl.openloadflow.network.impl.LfLegBranch;
 import com.powsybl.openloadflow.network.impl.LfTieLineBranch;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
+import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -93,7 +90,8 @@ public final class ReductionEngine {
                 .add();
 
             // Move the internal-boundary branches to the new bus on the boundary side
-            boundaryBus.getBranches().forEach(b -> moveBranch(b, newBus, zones.getNetwork(), zones.getLfNetwork(), zones.getInternalBuses()));
+            Set<LfBus> internalBuses = new HashSet<>(zones.getInternalBuses());
+            boundaryBus.getBranches().forEach(b -> moveBranch(b, newBus, zones.getNetwork(), zones.getLfNetwork(), internalBuses));
         }
 
         // Remove external branches, voltage levels and substations
@@ -125,7 +123,7 @@ public final class ReductionEngine {
             .toList();
     }
 
-    private static void moveBranch(LfBranch lfBranch, Bus newBus, Network network, LfNetwork lfNetwork, List<LfBus> internalBuses) {
+    private static void moveBranch(LfBranch lfBranch, Bus newBus, Network network, LfNetwork lfNetwork, Set<LfBus> internalBuses) {
         // Check if the branch is connecting an internal bus to a boundary bus.
         Terminal boundaryTerminal = null;
         if (lfBranch instanceof LfBranchImpl) {

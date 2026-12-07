@@ -25,6 +25,7 @@ import com.powsybl.openloadflow.util.PerUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -157,7 +158,7 @@ public final class WardEquivalent {
 
     private static Matrix getRowSelectorMatrix(List<LfBus> buses, AdmittanceEquationSystem yEquationSystem, MatrixFactory matrixFactory) {
         // Return a row selector matrix for the given buses
-        List<Integer> busNums = buses.stream().map(LfBus::getNum).toList();
+        Set<Integer> busNums = buses.stream().map(LfBus::getNum).collect(Collectors.toSet());
         Matrix selector = matrixFactory.create(2 * busNums.size(), yEquationSystem.getEquationSystem().getEquations().size(), 2 * busNums.size());
         List<Integer> eqColNums = getEqColNums(busNums, yEquationSystem);
         for (int i = 0; i < eqColNums.size(); i++) {
@@ -168,7 +169,7 @@ public final class WardEquivalent {
 
     private static Matrix getColSelectorMatrix(List<LfBus> buses, AdmittanceEquationSystem yEquationSystem, MatrixFactory matrixFactory) {
         // Return a column selector matrix for the given buses
-        List<Integer> busNums = buses.stream().map(LfBus::getNum).toList();
+        Set<Integer> busNums = buses.stream().map(LfBus::getNum).collect(Collectors.toSet());
         Matrix selector = matrixFactory.create(yEquationSystem.getEquationSystem().getEquations().size(), 2 * busNums.size(), 2 * busNums.size());
         List<Integer> eqColNums = getEqColNums(busNums, yEquationSystem);
         for (int j = 0; j < eqColNums.size(); j++) {
@@ -177,7 +178,7 @@ public final class WardEquivalent {
         return selector;
     }
 
-    private static List<Integer> getEqColNums(List<Integer> busNums, AdmittanceEquationSystem yEquationSystem) {
+    private static List<Integer> getEqColNums(Set<Integer> busNums, AdmittanceEquationSystem yEquationSystem) {
         // Return the column numbers of equations associated with the given bus numbers
         return yEquationSystem.getEquationSystem().getEquations().stream()
             .filter(eq -> busNums.contains(eq.getElementNum()))
@@ -211,13 +212,14 @@ public final class WardEquivalent {
         // Calculate Ybb(b+e) where Ybb = Ybb(i) + Ybb(b+e)
         // that is remove the influence of tie-lines onto the Ybb sub admittance matrix
         Matrix ybbWithoutInternal = ybb.copy(matrixFactory).toDense();
-        List<Integer> internalBusNums = zones.getInternalBuses().stream()
+        DenseMatrix ybbDense = ybb.toDense();
+        Set<Integer> internalBusNums = zones.getInternalBuses().stream()
             .map(LfBus::getNum)
-            .toList();
+            .collect(Collectors.toSet());
         for (int i = 0; i < zones.getBoundaryBuses().size(); i++) {
             // Total G and B including the influence of tie-lines
-            double gi = ybb.toDense().get(2 * i, 2 * i);
-            double bi = ybb.toDense().get(2 * i + 1, 2 * i);
+            double gi = ybbDense.get(2 * i, 2 * i);
+            double bi = ybbDense.get(2 * i + 1, 2 * i);
 
             // Retrieve the boundary bus equation
             LfBus boundaryBus = zones.getBoundaryBuses().get(i);
