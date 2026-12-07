@@ -73,8 +73,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A converged load flow gives a state whose answer is known independently. Meters
- * reading it without error must lead the estimator back to it from a flat start: the
+ * A converged load flow gives a state whose answer is known independently. Measuring
+ * it without error must lead the estimator back to it from a flat start: the
  * least-squares optimum of a consistent, noise-free measurement set is the state that
  * produced it.
  *
@@ -193,8 +193,8 @@ class WlsStateEstimatorTest {
     }
 
     @Test
-    void leavesAnInjectionUnknownNextToABusNoReadingReaches() {
-        // only the flows of one branch are read, so its two buses are all the readings determine
+    void leavesAnInjectionUnknownNextToABusNoMeasurementReaches() {
+        // only the flows of one branch are read, so its two buses are all the measurements determine
         LfBranch branch = branchAtTheReferenceBus();
         List<LfMeasurement> described = new ArrayList<>();
         described.add(LfMeasurement.of(AcEquationType.BUS_TARGET_V, branch.getBus1(), 0, 0.004));
@@ -214,7 +214,7 @@ class WlsStateEstimatorTest {
     }
 
     @Test
-    void reportsTheAngleReferenceAndTheObjectiveItMinimized() {
+    void returnsTheAngleReferenceAndTheObjectiveItMinimized() {
         List<LfMeasurement> measurements = withNoiseFreeValues(describeRedundantMeterSet());
 
         WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, measurements);
@@ -254,7 +254,7 @@ class WlsStateEstimatorTest {
     @Test
     void weighsAPreciseMeterMoreThanACrudeOne() {
         LfBus bus = lfNetwork.getBuses().get(1);
-        // two readings of the same voltage disagreeing by 0.1 pu, the second ten times
+        // two measurements of the same voltage disagreeing by 0.1 pu, the second ten times
         // more precise: the estimate must land near the second
         List<LfMeasurement> measurements = new ArrayList<>(withNoiseFreeValues(describeRedundantMeterSet()));
         measurements.add(LfMeasurement.of(AcEquationType.BUS_TARGET_V, bus, trueV[bus.getNum()] - 0.05, 0.1));
@@ -266,11 +266,11 @@ class WlsStateEstimatorTest {
 
         assertTrue(result.isConverged());
         assertTrue(busResult(result, bus.getId()).v() > trueV[bus.getNum()] * bus.getNominalV(),
-                "the estimate must be pulled towards the more precise of the two readings");
+                "the estimate must be pulled towards the more precise of the two measurements");
     }
 
     @Test
-    void refusesAReadingOfSomethingNoMeterReads() {
+    void refusesAMeasurementOfSomethingNoMeterReads() {
         LfBus bus = lfNetwork.getBuses().get(0);
         LfBranch branch = lfNetwork.getBranches().get(0);
 
@@ -283,7 +283,7 @@ class WlsStateEstimatorTest {
     }
 
     @Test
-    void refusesAReadingThatIsNotAFiniteNumber() {
+    void refusesAMeasurementThatIsNotAFiniteNumber() {
         LfBus bus = lfNetwork.getBuses().get(0);
 
         assertThrows(IllegalArgumentException.class,
@@ -330,7 +330,7 @@ class WlsStateEstimatorTest {
 
     /**
      * Voltage at every bus, injections everywhere, and flows on both sides of every
-     * branch: comfortably more readings than the 2n - 1 unknowns.
+     * branch: comfortably more measurements than the 2n - 1 unknowns.
      */
     private List<LfMeasurement> describeRedundantMeterSet() {
         List<LfMeasurement> measurements = new ArrayList<>();
@@ -353,7 +353,7 @@ class WlsStateEstimatorTest {
 
     /**
      * Replaces the placeholder values of a meter set with what those meters would read
-     * in the load-flow state, so the readings carry no error.
+     * in the load-flow state, so the measurements carry no error.
      */
     private List<LfMeasurement> withNoiseFreeValues(List<LfMeasurement> described) {
         WlsStateEstimator probe = new WlsStateEstimator(lfNetwork, described);
@@ -370,29 +370,29 @@ class WlsStateEstimatorTest {
     }
 
     @Test
-    void reportsOneResidualPerReadingInTheUnitsIidmUses() {
+    void returnsOneResidualPerMeasurementInTheUnitsIidmUses() {
         List<LfMeasurement> measurements = withNoiseFreeValues(describeRedundantMeterSet());
 
         WlsResult result = estimateFromFlat(measurements);
 
         assertEquals(measurements.size(), result.getMeasurementResults().size(),
-                "every reading must be reported on, whether or not it stood out");
+                "every measurement must be reported on, whether or not it stood out");
         for (int i = 0; i < measurements.size(); i++) {
             LfMeasurement measurement = measurements.get(i);
             WlsResult.MeasurementResult reported = result.getMeasurementResults().get(i);
-            assertEquals(measurement.type(), reported.type(), "reading " + i);
+            assertEquals(measurement.type(), reported.type(), "measurement " + i);
             double unit = measurement.type() == AcEquationType.BUS_TARGET_V
                     ? ((LfBus) measurement.element()).getNominalV()
                     : PerUnit.SB;
             assertEquals(measurement.valuePu() * unit, reported.value(), 1e-9,
-                    "the reading must come back in the unit IIDM uses");
+                    "the measurement must come back in the unit IIDM uses");
             assertEquals(0, reported.residual(), 1e-6,
-                    "noise-free readings leave nothing for the estimate to disagree with");
+                    "noise-free measurements leave nothing for the estimate to disagree with");
         }
     }
 
     @Test
-    void countsTheReadingsInExcessOfTheUnknowns() {
+    void countsTheMeasurementsInExcessOfTheUnknowns() {
         List<LfMeasurement> measurements = withNoiseFreeValues(describeRedundantMeterSet());
 
         WlsResult result = estimateFromFlat(measurements);
@@ -404,7 +404,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void addsTheWeightedResidualsUpIntoTheObjectiveFunction() {
-        List<LfMeasurement> measurements = moveOneReading(
+        List<LfMeasurement> measurements = moveOneMeasurement(
                 withNoiseFreeValues(describeRedundantMeterSet()), 1, 20);
 
         WlsResult result = estimateFromFlat(measurements);
@@ -412,14 +412,14 @@ class WlsStateEstimatorTest {
         double sum = result.getMeasurementResults().stream()
                 .mapToDouble(WlsResult.MeasurementResult::weightedSquaredResidual)
                 .sum();
-        assertTrue(sum > 0, "a reading moved off the true state must leave a residual behind");
+        assertTrue(sum > 0, "a measurement moved off the true state must leave a residual behind");
         assertEquals(sum, result.getObjectiveFunctionValue(), 1e-6 * sum,
                 "the objective function is what a chi-square test reads, so it must be the sum of"
                         + " exactly the residuals reported");
     }
 
     @Test
-    void reportsTheObjectiveTheSolverComputesAtTheFinalState() {
+    void returnsTheObjectiveTheSolverComputesAtTheFinalState() {
         WlsProblem[] problem = new WlsProblem[1];
         GaussNewtonFactory gaussNewton = new GaussNewtonFactory();
         WlsSolverFactory remembering = new WlsSolverFactory() {
@@ -435,7 +435,7 @@ class WlsStateEstimatorTest {
                 return gaussNewton.create(created, jacobian, parameters);
             }
         };
-        List<LfMeasurement> measurements = moveOneReading(
+        List<LfMeasurement> measurements = moveOneMeasurement(
                 withNoiseFreeValues(describeRedundantMeterSet()), 1, 20);
         WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, measurements, new SparseMatrixFactory(), remembering);
         estimator.init(new UniformValueVoltageInitializer());
@@ -445,18 +445,18 @@ class WlsStateEstimatorTest {
         // the solver evaluates its objective before each step, so its own last value is one step behind
         double atTheFinalState = problem[0].objective(problem[0].residuals());
         assertTrue(result.isConverged());
-        assertTrue(atTheFinalState > 0, "a reading moved off the true state must leave a residual behind");
+        assertTrue(atTheFinalState > 0, "a measurement moved off the true state must leave a residual behind");
         assertEquals(atTheFinalState, result.getObjectiveFunctionValue(), 1e-9 * atTheFinalState,
                 "the estimator adds its objective up from the residuals it reports, in other units than"
                         + " the solver's, and the two must agree at the same state");
     }
 
     @Test
-    void makesABadReadingStandOutInTheNormalizedResiduals() {
+    void makesABadMeasurementStandOutInTheNormalizedResiduals() {
         int corrupted = 1; // the active injection at the first bus
         List<LfMeasurement> clean = withNoiseFreeValues(describeRedundantMeterSet());
         assertEquals(AcEquationType.BUS_TARGET_P, clean.get(corrupted).type());
-        List<LfMeasurement> measurements = moveOneReading(clean, corrupted, 20);
+        List<LfMeasurement> measurements = moveOneMeasurement(clean, corrupted, 20);
 
         WlsResult result = estimateFromFlat(measurements);
 
@@ -468,39 +468,39 @@ class WlsStateEstimatorTest {
                 worst = i;
             }
         }
-        assertEquals(corrupted, worst, "the reading that was moved must be the one that stands out");
+        assertEquals(corrupted, worst, "the measurement that was moved must be the one that stands out");
         assertTrue(Math.abs(reported.get(worst).normalizedResidual()) > 3,
-                "a reading 20 standard deviations off must clear any sane detection threshold, was "
+                "a measurement 20 standard deviations off must clear any sane detection threshold, was "
                         + reported.get(worst).normalizedResidual());
     }
 
     @Test
-    void keepsEveryRedundancyBetweenNothingAndTheWholeReading() {
+    void keepsEveryRedundancyBetweenNothingAndTheWholeMeasurement() {
         List<LfMeasurement> measurements = withNoiseFreeValues(describeRedundantMeterSet());
 
         WlsResult result = estimateFromFlat(measurements);
 
         for (WlsResult.MeasurementResult reported : result.getMeasurementResults()) {
             assertTrue(reported.redundancy() >= 0 && reported.redundancy() <= 1 + 1e-9,
-                    "a residual cannot keep more variance than its reading had: "
+                    "a residual cannot keep more variance than its measurement had: "
                             + reported.redundancy() + " on " + reported.elementId());
         }
     }
 
     @Test
-    void leavesNoTestableResidualWhenEveryReadingIsCritical() {
+    void leavesNoTestableResidualWhenEveryMeasurementIsCritical() {
         List<LfMeasurement> measurements = withNoiseFreeValues(describeMinimalMeterSet());
 
         WlsResult result = estimateFromFlat(measurements);
 
         assertEquals(Status.ESTIMATED, result.getStatus());
-        assertEquals(0, result.getDegreesOfFreedom(), "a minimal meter set has no reading to spare");
+        assertEquals(0, result.getDegreesOfFreedom(), "a minimal meter set has no measurement to spare");
         for (WlsResult.MeasurementResult reported : result.getMeasurementResults()) {
             assertTrue(reported.isCritical(),
-                    "removing any of these readings loses observability: " + reported.elementId());
+                    "removing any of these measurements loses observability: " + reported.elementId());
             assertEquals(0, reported.redundancy());
             assertTrue(Double.isNaN(reported.normalizedResidual()),
-                    "the estimate reproduces a critical reading whatever it says, so there is no"
+                    "the estimate reproduces a critical measurement whatever it says, so there is no"
                             + " residual of it to test");
         }
     }
@@ -533,7 +533,7 @@ class WlsStateEstimatorTest {
     }
 
     @Test
-    void reportsBusAccuraciesThatMatchTheInverseOfTheGainMatrix() {
+    void returnsBusAccuraciesThatMatchTheInverseOfTheGainMatrix() {
         WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork,
                 withNoiseFreeValues(describeRedundantMeterSet()));
         estimator.init(new UniformValueVoltageInitializer());
@@ -573,7 +573,7 @@ class WlsStateEstimatorTest {
     }
 
     @Test
-    void reportsHowTightlyTheMetersPinEachBusDown() {
+    void returnsHowTightlyTheMetersPinEachBusDown() {
         List<LfMeasurement> measurements = withNoiseFreeValues(describeRedundantMeterSet());
 
         WlsResult result = estimateFromFlat(measurements);
@@ -594,8 +594,8 @@ class WlsStateEstimatorTest {
         return estimator.estimate();
     }
 
-    /** Moves one reading off the true state by a multiple of its own standard deviation. */
-    private static List<LfMeasurement> moveOneReading(List<LfMeasurement> measurements, int index,
+    /** Moves one measurement off the true state by a multiple of its own standard deviation. */
+    private static List<LfMeasurement> moveOneMeasurement(List<LfMeasurement> measurements, int index,
                                                       double standardDeviations) {
         List<LfMeasurement> moved = new ArrayList<>(measurements);
         LfMeasurement m = moved.get(index);
@@ -605,7 +605,7 @@ class WlsStateEstimatorTest {
     }
 
     /**
-     * Voltage at every bus and one active flow per branch of a spanning tree: 2n - 1 readings for
+     * Voltage at every bus and one active flow per branch of a spanning tree: 2n - 1 measurements for
      * 2n - 1 unknowns, which determines the state and leaves nothing over to check it with.
      */
     private List<LfMeasurement> describeMinimalMeterSet() {
@@ -641,8 +641,8 @@ class WlsStateEstimatorTest {
     }
 
     @Test
-    void estimatesFromCurrentReadingsAlongsidePowerOnes() {
-        List<LfMeasurement> measurements = withNoiseFreeValues(withCurrentReadings(describeRedundantMeterSet()));
+    void estimatesFromCurrentMeasurementsAlongsidePowerOnes() {
+        List<LfMeasurement> measurements = withNoiseFreeValues(withCurrentMeasurements(describeRedundantMeterSet()));
 
         WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, measurements);
         estimator.init(new PreviousValueVoltageInitializer());
@@ -652,17 +652,17 @@ class WlsStateEstimatorTest {
         List<WlsResult.MeasurementResult> currents = result.getMeasurementResults().stream()
                 .filter(m -> m.type() == AcEquationType.BRANCH_TARGET_I1 || m.type() == AcEquationType.BRANCH_TARGET_I2)
                 .toList();
-        assertFalse(currents.isEmpty(), "a current reading must reach the solver, not be refused by it");
+        assertFalse(currents.isEmpty(), "a current measurement must reach the solver, not be refused by it");
         for (WlsResult.MeasurementResult current : currents) {
             assertEquals(0, current.residual(), 1e-6,
-                    "a noise-free current reading leaves no residual on " + current.elementId());
+                    "a noise-free current measurement leaves no residual on " + current.elementId());
             assertTrue(current.value() > 0, "a current comes back in amperes, so it is positive");
         }
     }
 
     @Test
-    void leavesCurrentReadingsOutOfTheFirstIterationFromAFlatStart() {
-        List<LfMeasurement> measurements = withNoiseFreeValues(withCurrentReadings(describeRedundantMeterSet()));
+    void leavesCurrentMeasurementsOutOfTheFirstIterationFromAFlatStart() {
+        List<LfMeasurement> measurements = withNoiseFreeValues(withCurrentMeasurements(describeRedundantMeterSet()));
 
         WlsResult result = estimateFromFlat(measurements);
 
@@ -673,19 +673,19 @@ class WlsStateEstimatorTest {
     }
 
     @Test
-    void aCurrentReadingHasNoDerivativeAtAFlatStart() {
-        List<LfMeasurement> measurements = withNoiseFreeValues(withCurrentReadings(describeRedundantMeterSet()));
+    void aCurrentMeasurementHasNoDerivativeAtAFlatStart() {
+        List<LfMeasurement> measurements = withNoiseFreeValues(withCurrentMeasurements(describeRedundantMeterSet()));
         WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, measurements);
 
         WlsResult result = estimator.estimate(new WlsParameters(WlsParameters.DEFAULT_MAX_ITERATIONS,
                 WlsParameters.DEFAULT_TOLERANCE, WlsParameters.DEFAULT_MAX_STEP, false));
 
         assertEquals(Status.FAILED, result.getStatus(),
-                "which is why the first iteration leaves current readings out unless told otherwise");
+                "which is why the first iteration leaves current measurements out unless told otherwise");
         assertTrue(result.getStatusText().contains("derivative"), result.getStatusText());
     }
 
-    private List<LfMeasurement> withCurrentReadings(List<LfMeasurement> described) {
+    private List<LfMeasurement> withCurrentMeasurements(List<LfMeasurement> described) {
         List<LfMeasurement> withCurrents = new ArrayList<>(described);
         for (LfBranch branch : lfNetwork.getBranches()) {
             if (branch.getBus1() != null && branch.getBus2() != null) {
@@ -760,7 +760,7 @@ class WlsStateEstimatorTest {
     @Test
     void callsAMeasurementSetThatDoesNotDetermineTheStateUnobservable() {
         LfBranch branch = branchAtTheReferenceBus();
-        // one flow reading against three unknowns: a voltage at either end and the angle at the far one
+        // one flow measurement against three unknowns: a voltage at either end and the angle at the far one
         List<LfMeasurement> measurements = List.of(
                 LfMeasurement.of(AcEquationType.branchTargetP(TwoSides.ONE), branch, 0.1, 0.01));
 
@@ -772,10 +772,10 @@ class WlsStateEstimatorTest {
         assertEquals(0, result.getIterationCount(), "no state update was applied before the run stopped");
         assertTrue(Double.isNaN(busResult(result, branch.getBus1().getId()).vStandardDeviation()),
                 "without a decomposition there is no accuracy to report");
-        WlsResult.MeasurementResult reading = result.getMeasurementResults().get(0);
-        assertTrue(Double.isNaN(reading.normalizedResidual()), "nor any residual that can be tested");
-        assertTrue(Double.isNaN(reading.redundancy()));
-        assertFalse(reading.isCritical(), "a redundancy nobody could compute is unknown, not zero");
+        WlsResult.MeasurementResult measurement = result.getMeasurementResults().get(0);
+        assertTrue(Double.isNaN(measurement.normalizedResidual()), "nor any residual that can be tested");
+        assertTrue(Double.isNaN(measurement.redundancy()));
+        assertFalse(measurement.isCritical(), "a redundancy nobody could compute is unknown, not zero");
     }
 
     private LfBranch branchAtTheReferenceBus() {
@@ -787,7 +787,7 @@ class WlsStateEstimatorTest {
     }
 
     @Test
-    void callsReadingsThatReachNoAngleReferenceUnobservable() {
+    void callsMeasurementsThatReachNoAngleReferenceUnobservable() {
         LfBranch branch = lfNetwork.getBranches().stream()
                 .filter(b -> b.getBus1() != null && b.getBus2() != null)
                 .filter(b -> !b.getBus1().isReference() && !b.getBus2().isReference())
@@ -811,7 +811,7 @@ class WlsStateEstimatorTest {
         WlsResult result = estimateFromFlat(List.of());
 
         assertEquals(Status.UNOBSERVABLE, result.getStatus());
-        assertTrue(Double.isNaN(result.getBusResults().get(0).v()), "no reading, no estimate");
+        assertTrue(Double.isNaN(result.getBusResults().get(0).v()), "no measurement, no estimate");
     }
 
     @Test
@@ -894,7 +894,7 @@ class WlsStateEstimatorTest {
     }
 
     @Test
-    void estimatesWithACurrentReadingOnAnOpenBranchThatCarriesNone() {
+    void estimatesWithACurrentMeasurementOnAnOpenBranchThatCarriesNone() {
         Line line = openAtSide2(false);
         List<LfMeasurement> described = describeRedundantMeterSet();
         described.add(LfMeasurement.of(AcEquationType.BRANCH_TARGET_I1, lfNetwork.getBranchById(line.getId()), 0, 0.05));
@@ -921,7 +921,7 @@ class WlsStateEstimatorTest {
         assertEquals(Status.ESTIMATED, result.getStatus(), result.getStatusText());
         for (LfBus bus : lfNetwork.getBuses()) {
             assertEquals(trueV[bus.getNum()] * bus.getNominalV(), busResult(result, bus.getId()).v(), 1e-6,
-                    "no state explains the reading any better, so it must not move one");
+                    "no state explains the measurement any better, so it must not move one");
         }
         WlsResult.MeasurementResult current = result.getMeasurementResults().get(measurements.size() - 1);
         assertEquals(1, current.redundancy(), 1e-12);
@@ -1011,7 +1011,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void callsARunThatLeavesTheFiniteNumbersFailed() {
-        List<LfMeasurement> measurements = moveOneReading(
+        List<LfMeasurement> measurements = moveOneMeasurement(
                 withNoiseFreeValues(describeRedundantMeterSet()), 1, 1e300);
 
         WlsResult result = estimateFromFlat(measurements);
@@ -1024,7 +1024,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void neverMistakesRoundOffAtTheMinimumForDivergence() {
-        // noisy readings leave a real minimum, and a tolerance no iteration can reach keeps the run
+        // noisy measurements leave a real minimum, and a tolerance no iteration can reach keeps the run
         // going after it, where the objective moves by round-off alone
         List<LfMeasurement> described = describeRedundantMeterSet();
         WlsStateEstimator probe = new WlsStateEstimator(lfNetwork, described);
@@ -1049,7 +1049,7 @@ class WlsStateEstimatorTest {
     }
 
     @Test
-    void estimatesAlongsideAReadingNoUnknownCanMove() {
+    void estimatesAlongsideAMeasurementNoUnknownCanMove() {
         Network network = Network.create("one-bus", "test");
         VoltageLevel vl = network.newSubstation().setId("S").add()
                 .newVoltageLevel().setId("VL").setNominalV(100).setTopologyKind(TopologyKind.BUS_BREAKER).add();
@@ -1058,8 +1058,8 @@ class WlsStateEstimatorTest {
         LfNetwork oneBus = Networks.load(network, new FirstSlackBusSelector()).get(0);
         LfBus bus = oneBus.getBuses().get(0);
         // an injection is the sum of branch and shunt terms, and this bus has neither, so the
-        // reading reaches no unknown and its column of the Jacobian is empty. It is ordered ahead of
-        // the voltage reading's column, which is the gap a sparse matrix does not close by itself.
+        // measurement reaches no unknown and its column of the Jacobian is empty. It is ordered ahead of
+        // the voltage measurement's column, which is the gap a sparse matrix does not close by itself.
         List<LfMeasurement> measurements = List.of(
                 LfMeasurement.of(AcEquationType.BUS_TARGET_P, bus, 0.1, 0.01),
                 LfMeasurement.of(AcEquationType.BUS_TARGET_V, bus, 1.02, 0.004));
@@ -1072,6 +1072,6 @@ class WlsStateEstimatorTest {
         assertEquals(102, result.getBusResults().get(0).v(), 1e-9);
         WlsResult.MeasurementResult injection = result.getMeasurementResults().get(0);
         assertEquals(1, injection.redundancy(), 1e-12,
-                "the estimate cannot move a reading nothing depends on, so all of its variance survives");
+                "the estimate cannot move a measurement nothing depends on, so all of its variance survives");
     }
 }

@@ -86,7 +86,7 @@ final class StateEstimationResultBuilder {
 
     /**
      * @param lfNetwork the network that was estimated
-     * @param measurements the readings it was estimated from
+     * @param measurements the measurements it was estimated from
      * @param result the result of the estimation
      * @return the component result of the first synchronous component of the network. Its other
      *         synchronous components have the same status and status text
@@ -125,7 +125,7 @@ final class StateEstimationResultBuilder {
 
     /**
      * An {@code LfNetwork} holds several synchronous components when detailed DC equipment connects
-     * them. They are solved together, so they have the same status and iteration count. Each reading
+     * them. They are solved together, so they have the same status and iteration count. Each measurement
      * belongs to one synchronous component, so each component has its own objective function value.
      */
     private void addComponentResults(LfNetwork lfNetwork, List<LfMeasurement> measurements, WlsResult result,
@@ -238,20 +238,21 @@ final class StateEstimationResultBuilder {
     }
 
     /**
-     * Adds one entry per IIDM measurement used in a reading. Measurements that were summed into a
-     * bus injection or merged as duplicates all get the values of the resulting reading, the sum or
-     * the weighted mean, because that reading is what was estimated. A zero injection
+     * Adds one entry per IIDM measurement that an {@code LfMeasurement} was built from. IIDM
+     * measurements that were summed into a bus injection or merged as duplicates all get the values
+     * of the resulting {@code LfMeasurement}, the sum or the weighted mean, because the estimation
+     * used that value. A zero injection
      * pseudo-measurement has no IIDM measurement and gets no entry.
      */
     private void addMeasurementResults(WlsResult result) {
-        for (WlsResult.MeasurementResult reading : result.getMeasurementResults()) {
+        for (WlsResult.MeasurementResult measurement : result.getMeasurementResults()) {
             // a bus injection is positive out of its devices, their measurements are positive into them
-            boolean injection = reading.type() == AcEquationType.BUS_TARGET_P || reading.type() == AcEquationType.BUS_TARGET_Q;
+            boolean injection = measurement.type() == AcEquationType.BUS_TARGET_P || measurement.type() == AcEquationType.BUS_TARGET_Q;
             double sign = injection ? -1 : 1;
-            boolean aboveThreshold = Math.abs(reading.normalizedResidual()) > residualThreshold;
-            for (String measurementId : reading.sourceMeasurementIds()) {
-                measurementResults.add(new MeasurementResultImpl(measurementId, sign * reading.value(),
-                        sign * reading.estimatedValue(), sign * reading.normalizedResidual(), aboveThreshold));
+            boolean aboveThreshold = Math.abs(measurement.normalizedResidual()) > residualThreshold;
+            for (String measurementId : measurement.sourceMeasurementIds()) {
+                measurementResults.add(new MeasurementResultImpl(measurementId, sign * measurement.value(),
+                        sign * measurement.estimatedValue(), sign * measurement.normalizedResidual(), aboveThreshold));
             }
         }
     }

@@ -80,7 +80,7 @@ public enum AcEquationType implements Quantity {
         };
     }
 
-    /** Used by state estimation for current magnitude readings; the load flow has no current target. */
+    /** Used by state estimation for current magnitude measurements; the load flow has no current target. */
     public static AcEquationType branchTargetI(TwoSides side) {
         return switch (side) {
             case ONE -> BRANCH_TARGET_I1;

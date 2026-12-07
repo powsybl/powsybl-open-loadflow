@@ -26,22 +26,22 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Puts measurements on the equipment of a test network.
+ * Adds IIDM measurements to the equipment of a test network.
  *
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
  */
-final class Meters {
+final class TestMeasurements {
 
-    /** Standard deviation of the power meters of {@link #meterWithLoadFlowResult}, in MW or MVar. */
+    /** Standard deviation of the power measurements of {@link #addFromLoadFlow}, in MW or MVar. */
     static final double POWER_STANDARD_DEVIATION = 0.5;
 
-    /** Standard deviation of its voltage meters, as a share of the nominal voltage. */
+    /** Standard deviation of its voltage measurements, as a share of the nominal voltage. */
     static final double RELATIVE_VOLTAGE_STANDARD_DEVIATION = 0.01;
 
-    private Meters() {
+    private TestMeasurements() {
     }
 
-    static void meter(Connectable<?> connectable, String id, Measurement.Type type,
+    static void add(Connectable<?> connectable, String id, Measurement.Type type,
                       ThreeSides side, double value, double standardDeviation) {
         Measurements<?> extension = (Measurements<?>) connectable.getExtensionByName(Measurements.NAME);
         if (extension == null) {
@@ -58,17 +58,18 @@ final class Meters {
                 .add();
     }
 
-    static void meterWithLoadFlowResult(Network network) {
-        meterWithLoadFlowResult(network, new LoadFlowParameters());
+    static void addFromLoadFlow(Network network) {
+        addFromLoadFlow(network, new LoadFlowParameters());
     }
 
     /**
-     * Solves the network with a load flow and gives every connected terminal a meter for its
-     * active power, its reactive power and the voltage at its bus, each reading what the load flow
-     * found, so the readings agree with one another. A meter is named after its equipment:
-     * {@code LOAD_P} and {@code LOAD_V} on an injection, {@code LINE_Q2} at side 2 of a branch.
+     * Solves the network with a load flow and adds three measurements at every connected terminal:
+     * its active power, its reactive power and the voltage at its bus. Each value is the result of
+     * the load flow, so the measurements are consistent with each other. A measurement is named
+     * after its equipment: {@code LOAD_P} and {@code LOAD_V} on an injection, {@code LINE_Q2} at
+     * side 2 of a branch.
      */
-    static void meterWithLoadFlowResult(Network network, LoadFlowParameters parameters) {
+    static void addFromLoadFlow(Network network, LoadFlowParameters parameters) {
         LoadFlow.Runner runner = new LoadFlow.Runner(new OpenLoadFlowProvider(new DenseMatrixFactory()));
         assertTrue(runner.run(network, parameters).isFullyConverged(), "the reference load flow must converge");
         for (Connectable<?> connectable : network.getConnectables()) {
@@ -84,11 +85,11 @@ final class Meters {
                 }
                 ThreeSides side = injection ? null : ThreeSides.valueOf(i + 1);
                 String suffix = injection ? "" : String.valueOf(i + 1);
-                meter(connectable, connectable.getId() + "_P" + suffix, Measurement.Type.ACTIVE_POWER, side,
+                add(connectable, connectable.getId() + "_P" + suffix, Measurement.Type.ACTIVE_POWER, side,
                         terminal.getP(), POWER_STANDARD_DEVIATION);
-                meter(connectable, connectable.getId() + "_Q" + suffix, Measurement.Type.REACTIVE_POWER, side,
+                add(connectable, connectable.getId() + "_Q" + suffix, Measurement.Type.REACTIVE_POWER, side,
                         terminal.getQ(), POWER_STANDARD_DEVIATION);
-                meter(connectable, connectable.getId() + "_V" + suffix, Measurement.Type.VOLTAGE, side,
+                add(connectable, connectable.getId() + "_V" + suffix, Measurement.Type.VOLTAGE, side,
                         terminal.getBusView().getBus().getV(),
                         RELATIVE_VOLTAGE_STANDARD_DEVIATION * terminal.getVoltageLevel().getNominalV());
             }

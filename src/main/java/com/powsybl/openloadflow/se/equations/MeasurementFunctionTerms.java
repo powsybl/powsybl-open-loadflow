@@ -36,7 +36,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Builds the measurement function h(x) of a reading from the load flow's AC equation terms.
+ * Builds the measurement function h(x) of a measurement from the load flow's AC equation terms.
  *
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
  */
@@ -46,10 +46,10 @@ public final class MeasurementFunctionTerms {
     }
 
     /**
-     * The terms whose sum is the measurement function of a reading of this type on this element.
+     * The terms whose sum is the measurement function of a measurement of this type on this element.
      *
      * @param type        what is measured
-     * @param element     the bus or branch the reading is on
+     * @param element     the bus or branch the measurement is on
      * @param variableSet the variable set of the equation system that will own the terms
      * @return the terms of the measurement function
      * @throws IllegalArgumentException if the type is not a measurable quantity
@@ -120,7 +120,7 @@ public final class MeasurementFunctionTerms {
 
     /**
      * Generation-positive: the flows leaving the bus into its branches plus its shunts. A static
-     * var compensator is a device with a reading of its own, so the shunt {@code LfNetwork} splits
+     * var compensator is a device with a measurement of its own, so the shunt {@code LfNetwork} splits
      * off one in standby is left out.
      */
     private static List<SingleEquationTerm<AcVariableType, AcEquationType>> busInjectionTerms(

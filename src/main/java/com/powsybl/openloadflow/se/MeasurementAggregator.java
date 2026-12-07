@@ -51,11 +51,11 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Converts the measurements IIDM attaches to equipment into the readings the estimator uses:
+ * Converts the IIDM measurements of a network into the {@link LfMeasurement}s the estimator uses:
  * voltage magnitudes and power injections at buses, power flows and current magnitudes at branch
  * sides.
  *
- * <p>Readings are taken in the IIDM terminal convention, positive meaning power flowing from
+ * <p>Measurements are taken in the IIDM terminal convention, positive meaning power flowing from
  * the bus into the equipment, which is what {@code Terminal.getP()} means. A bus injection is
  * generation-positive, so forming one negates the sum. A meter in a generator bay commonly
  * reports generation as positive instead, so whether a source follows the terminal convention
@@ -63,23 +63,26 @@ import java.util.stream.Collectors;
  *
  * <p>Equipment is sorted by how {@code LfNetwork} carries it, which is not always how IIDM
  * classes it. Loads, generators, batteries, converter stations, AC/DC converters and static var
- * compensators are devices, and their readings sum into the bus injection. Of an AC/DC converter
+ * compensators are devices, and their measurements sum into the bus injection. Of an AC/DC converter
  * only the AC side is read, and nothing behind it is estimated. A shunt compensator is part of the
- * network admittance, so the injection equation already holds its term and its reading is left
+ * network admittance, so the injection equation already holds its term and its measurement is left
  * out. A boundary line is an injection in IIDM and a branch in {@code LfNetwork}, so its
- * reading is a branch flow.</p>
+ * measurement is a branch flow.</p>
  *
  * <p>Everything leaves per unit on the {@code LfNetwork}'s own base: power on
  * {@link PerUnit#SB}, voltage on the bus nominal voltage, current on the base current of the
  * nominal voltage at the measured side.</p>
  *
+ * <p>Terminals are resolved in the bus view, so the {@code LfNetwork} must be loaded in the bus
+ * view as well.</p>
+ *
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
  */
 public class MeasurementAggregator {
 
-    private static final Logger LOG = LoggerFactory.getLogger(MeasurementAggregator.class);
+    private static final Logger LOGGER = LoggerFactory.getLogger(MeasurementAggregator.class);
 
-    /** Merged readings further apart than this, in standard deviations, are reported. */
+    /** Merged measurements further apart than this, in standard deviations, are reported. */
     private static final double INCONSISTENT_MERGE_THRESHOLD = 3;
 
     private final LfNetwork lfNetwork;
@@ -90,19 +93,19 @@ public class MeasurementAggregator {
 
     private int zeroInjectionsAdded;
 
-    private final MeasurementAggregation settings;
+    private final MeasurementAggregationParameters parameters;
 
-    public MeasurementAggregator(LfNetwork lfNetwork, MeasurementAggregation settings) {
+    public MeasurementAggregator(LfNetwork lfNetwork, MeasurementAggregationParameters parameters) {
         this.lfNetwork = Objects.requireNonNull(lfNetwork);
-        this.settings = Objects.requireNonNull(settings);
+        this.parameters = Objects.requireNonNull(parameters);
     }
 
     /**
-     * Reads every valid measurement the network carries and returns the bus and branch
-     * quantities they amount to.
+     * Converts every valid IIDM measurement of the network into the bus and branch quantities
+     * they amount to.
      *
-     * @param network the network, read against its working variant
-     * @return the aggregated readings, in no guaranteed order
+     * @param network the network, in its working variant
+     * @return the aggregated measurements, in no guaranteed order
      */
     public List<LfMeasurement> aggregate(Network network) {
         Objects.requireNonNull(network);
@@ -113,23 +116,30 @@ public class MeasurementAggregator {
         skipped.clear();
         summedIntoInjections = 0;
         zeroInjectionsAdded = 0;
-        int readCount = 0;
+        int iidmMeasurementCount = 0;
         for (Connectable<?> connectable : network.getConnectables()) {
-            for (Measurement reading : measurementsOf(connectable)) {
-                readCount++;
-                read(connectable, reading, aggregated, injections);
+            for (Measurement measurement : measurementsOf(connectable)) {
+                iidmMeasurementCount++;
+                if (!isUsable(connectable, measurement)) {
+                    continue;
+                }
+                if (isInjectionPower(connectable, measurement)) {
+                    addToBusInjection(connectable, measurement, injections);
+                } else {
+                    toLfMeasurement(connectable, measurement).ifPresent(aggregated::add);
+                }
             }
         }
 
-        injections.forEach((key, bucket) -> emitBusInjection(key, bucket, aggregated));
-        addZeroInjections(network, aggregated);
+        injections.forEach((key, bucket) -> toBusInjectionLfMeasurement(key, bucket).ifPresent(aggregated::add));
+        aggregated.addAll(zeroInjectionLfMeasurements(network));
         List<LfMeasurement> resolved = resolveDuplicates(aggregated);
-        logSummary(readCount, resolved.size(), aggregated.size() - resolved.size());
+        logSummary(iidmMeasurementCount, resolved.size(), aggregated.size() - resolved.size());
         return resolved;
     }
 
     /**
-     * The readings attached to this equipment, empty when it carries none. Looked up by name
+     * The measurements attached to this equipment, empty when it carries none. Looked up by name
      * because {@code Measurements} is generic in its own equipment type, which a wildcard
      * {@code Connectable} cannot satisfy.
      */
@@ -138,131 +148,128 @@ public class MeasurementAggregator {
         return extension == null ? List.of() : extension.getMeasurements();
     }
 
-    private void read(Connectable<?> connectable,
-                      Measurement reading,
-                      List<LfMeasurement> aggregated,
-                      Map<InjectionKey, InjectionBucket> injections) {
-        if (!reading.isValid()) {
+    /** Checks the validity flag, the value and the standard deviation. A measurement that fails is counted as skipped. */
+    private boolean isUsable(Connectable<?> connectable, Measurement measurement) {
+        if (!measurement.isValid()) {
             skip(Skipped.INVALID);
-            return;
+            return false;
         }
-        if (!Double.isFinite(reading.getValue())) {
-            LOG.warn("Ignored measurement {} on {}: value is {}",
-                    reading.getId(), connectable.getId(), reading.getValue());
+        if (!Double.isFinite(measurement.getValue())) {
+            LOGGER.warn("Ignored measurement {} on {}: value is {}",
+                    measurement.getId(), connectable.getId(), measurement.getValue());
             skip(Skipped.NOT_FINITE);
-            return;
+            return false;
         }
-        double sigma = reading.getStandardDeviation();
+        double sigma = measurement.getStandardDeviation();
         if (!Double.isFinite(sigma) || sigma <= 0) {
-            LOG.warn("Ignored measurement {} on {}: standard deviation is {}",
-                    reading.getId(), connectable.getId(), sigma);
+            LOGGER.warn("Ignored measurement {} on {}: standard deviation is {}",
+                    measurement.getId(), connectable.getId(), sigma);
             skip(Skipped.BAD_STANDARD_DEVIATION);
-            return;
+            return false;
         }
-
-        switch (reading.getType()) {
-            case VOLTAGE -> readVoltage(connectable, reading, aggregated);
-            case ACTIVE_POWER -> readPower(connectable, reading, true, aggregated, injections);
-            case REACTIVE_POWER -> readPower(connectable, reading, false, aggregated, injections);
-            case CURRENT -> readCurrent(connectable, reading, aggregated);
-            default -> {
-                LOG.debug("Ignored measurement {} on {}: type {} is not estimated",
-                        reading.getId(), connectable.getId(), reading.getType());
-                skip(Skipped.UNSUPPORTED_TYPE);
-            }
-        }
+        return true;
     }
 
-    private void readVoltage(Connectable<?> connectable,
-                             Measurement reading,
-                             List<LfMeasurement> aggregated) {
-        Terminal terminal = terminalOf(connectable, reading.getSide());
+    /**
+     * A power measurement on equipment that is not a branch has no {@code LfMeasurement} of its
+     * own. It is summed with the other devices of its bus into one bus injection.
+     */
+    private static boolean isInjectionPower(Connectable<?> connectable, Measurement measurement) {
+        Measurement.Type type = measurement.getType();
+        return (type == Measurement.Type.ACTIVE_POWER || type == Measurement.Type.REACTIVE_POWER)
+                && !isCarriedAsBranch(connectable);
+    }
+
+    /**
+     * Converts a voltage measurement, or a flow or current measurement on a branch. A power
+     * measurement on other equipment must go to {@link #addToBusInjection} instead.
+     */
+    private Optional<LfMeasurement> toLfMeasurement(Connectable<?> connectable, Measurement measurement) {
+        return switch (measurement.getType()) {
+            case VOLTAGE -> toVoltageLfMeasurement(connectable, measurement);
+            case ACTIVE_POWER -> toBranchLfMeasurement(connectable, measurement, AcEquationType::branchTargetP);
+            case REACTIVE_POWER -> toBranchLfMeasurement(connectable, measurement, AcEquationType::branchTargetQ);
+            case CURRENT -> toCurrentLfMeasurement(connectable, measurement);
+            default -> {
+                LOGGER.debug("Ignored measurement {} on {}: type {} is not estimated",
+                        measurement.getId(), connectable.getId(), measurement.getType());
+                skip(Skipped.UNSUPPORTED_TYPE);
+                yield Optional.empty();
+            }
+        };
+    }
+
+    private Optional<LfMeasurement> toVoltageLfMeasurement(Connectable<?> connectable, Measurement measurement) {
+        Terminal terminal = terminalOf(connectable, measurement.getSide());
         if (terminal == null) {
-            LOG.warn("Ignored measurement {} on branch {}: no side given",
-                    reading.getId(), connectable.getId());
+            LOGGER.warn("Ignored measurement {} on branch {}: no side given",
+                    measurement.getId(), connectable.getId());
             skip(Skipped.NO_SIDE);
-            return;
+            return Optional.empty();
         }
         Optional<LfBus> lfBus = findBus(terminal);
         if (lfBus.isEmpty()) {
             skip(Skipped.OUTSIDE_NETWORK);
-            return;
+            return Optional.empty();
         }
         double nominalV = terminal.getVoltageLevel().getNominalV();
-        aggregated.add(new LfMeasurement(AcEquationType.BUS_TARGET_V, lfBus.get(),
-                reading.getValue() / nominalV,
-                floored(reading.getStandardDeviation() / nominalV, reading.getValue() / nominalV),
-                idsOf(reading)));
+        return Optional.of(new LfMeasurement(AcEquationType.BUS_TARGET_V, lfBus.get(),
+                measurement.getValue() / nominalV,
+                floored(measurement.getStandardDeviation() / nominalV, measurement.getValue() / nominalV),
+                idsOf(measurement)));
     }
 
-    private void readPower(Connectable<?> connectable,
-                           Measurement reading,
-                           boolean active,
-                           List<LfMeasurement> aggregated,
-                           Map<InjectionKey, InjectionBucket> injections) {
-        if (isCarriedAsBranch(connectable)) {
-            readBranchFlow(connectable, reading,
-                    active ? AcEquationType::branchTargetP : AcEquationType::branchTargetQ, aggregated);
-            return;
-        }
-        collectInjection(connectable, reading, active, injections);
-    }
-
-    private void readCurrent(Connectable<?> connectable,
-                             Measurement reading,
-                             List<LfMeasurement> aggregated) {
+    private Optional<LfMeasurement> toCurrentLfMeasurement(Connectable<?> connectable, Measurement measurement) {
         if (!isCarriedAsBranch(connectable)) {
-            LOG.debug("Ignored current measurement {} on injection {}: not a branch quantity",
-                    reading.getId(), connectable.getId());
+            LOGGER.debug("Ignored current measurement {} on injection {}: not a branch quantity",
+                    measurement.getId(), connectable.getId());
             skip(Skipped.UNSUPPORTED_TYPE);
-            return;
+            return Optional.empty();
         }
-        readBranchFlow(connectable, reading, AcEquationType::branchTargetI, aggregated);
+        return toBranchLfMeasurement(connectable, measurement, AcEquationType::branchTargetI);
     }
 
     /** The per unit base follows the quantity: power on {@link PerUnit#SB}, current on the side's. */
-    private void readBranchFlow(Connectable<?> connectable,
-                                Measurement reading,
-                                Function<TwoSides, AcEquationType> typeAtSide,
-                                List<LfMeasurement> aggregated) {
-        Terminal terminal = terminalOf(connectable, reading.getSide());
+    private Optional<LfMeasurement> toBranchLfMeasurement(Connectable<?> connectable,
+                                                          Measurement measurement,
+                                                          Function<TwoSides, AcEquationType> typeAtSide) {
+        Terminal terminal = terminalOf(connectable, measurement.getSide());
         if (terminal == null) {
-            LOG.warn("Ignored measurement {} on branch {}: no side given",
-                    reading.getId(), connectable.getId());
+            LOGGER.warn("Ignored measurement {} on branch {}: no side given",
+                    measurement.getId(), connectable.getId());
             skip(Skipped.NO_SIDE);
-            return;
+            return Optional.empty();
         }
-        branchOf(connectable, terminal).ifPresent(resolved -> {
+        return branchOf(connectable, terminal).map(resolved -> {
             AcEquationType type = typeAtSide.apply(resolved.side());
-            double base = reading.getType() == Measurement.Type.CURRENT
+            double base = measurement.getType() == Measurement.Type.CURRENT
                     ? PerUnit.ib(terminal.getVoltageLevel().getNominalV())
                     : PerUnit.SB;
-            double valuePu = reading.getValue() / base;
-            aggregated.add(new LfMeasurement(type, resolved.branch(),
-                    valuePu, floored(reading.getStandardDeviation() / base, valuePu), idsOf(reading)));
+            double valuePu = measurement.getValue() / base;
+            return new LfMeasurement(type, resolved.branch(),
+                    valuePu, floored(measurement.getStandardDeviation() / base, valuePu), idsOf(measurement));
         });
     }
 
-    private void collectInjection(Connectable<?> connectable,
-                                  Measurement reading,
-                                  boolean active,
-                                  Map<InjectionKey, InjectionBucket> injections) {
+    private void addToBusInjection(Connectable<?> connectable,
+                                   Measurement measurement,
+                                   Map<InjectionKey, InjectionBucket> injections) {
         if (connectable instanceof ShuntCompensator) {
-            LOG.debug("Ignored measurement {} on {}: shunts are carried in the network admittance",
-                    reading.getId(), connectable.getId());
+            LOGGER.debug("Ignored measurement {} on {}: shunts are carried in the network admittance",
+                    measurement.getId(), connectable.getId());
             skip(Skipped.MODELLED_AS_SHUNT);
             return;
         }
         if (!isDevice(connectable)) {
-            LOG.debug("Ignored measurement {} on {}: the equipment carries no power",
-                    reading.getId(), connectable.getId());
+            LOGGER.debug("Ignored measurement {} on {}: the equipment carries no power",
+                    measurement.getId(), connectable.getId());
             skip(Skipped.UNSUPPORTED_TYPE);
             return;
         }
-        Terminal terminal = terminalOf(connectable, reading.getSide());
+        Terminal terminal = terminalOf(connectable, measurement.getSide());
         if (terminal == null) {
-            LOG.warn("Ignored measurement {} on {}: no terminal at side {}",
-                    reading.getId(), connectable.getId(), reading.getSide());
+            LOGGER.warn("Ignored measurement {} on {}: no terminal at side {}",
+                    measurement.getId(), connectable.getId(), measurement.getSide());
             skip(Skipped.NO_SIDE);
             return;
         }
@@ -271,27 +278,28 @@ public class MeasurementAggregator {
             skip(Skipped.OUTSIDE_NETWORK);
             return;
         }
+        boolean active = measurement.getType() == Measurement.Type.ACTIVE_POWER;
         injections.computeIfAbsent(new InjectionKey(lfBus.get().getId(), active),
                         key -> new InjectionBucket(lfBus.get(), busOf(terminal)))
-                .add(connectable.getId(), reading.getId(), reading.getValue(), reading.getStandardDeviation());
+                .add(connectable.getId(), measurement.getId(), measurement.getValue(), measurement.getStandardDeviation());
     }
 
-    private void emitBusInjection(InjectionKey key, InjectionBucket bucket, List<LfMeasurement> aggregated) {
-        if (settings.getBusInjectionPolicy() == BusInjectionPolicy.REQUIRE_ALL_METERED
+    private Optional<LfMeasurement> toBusInjectionLfMeasurement(InjectionKey key, InjectionBucket bucket) {
+        if (parameters.getBusInjectionPolicy() == BusInjectionPolicy.REQUIRE_ALL_METERED
                 && !bucket.coversEveryDevice()) {
-            LOG.debug("No {} injection formed at bus {}: {} of {} devices are metered",
+            LOGGER.debug("No {} injection formed at bus {}: {} of {} devices are metered",
                     key.active() ? "active" : "reactive", key.busId(),
                     bucket.meteredDeviceCount(), bucket.deviceCount());
-            skip(Skipped.INCOMPLETE_INJECTION, bucket.readingCount());
-            return;
+            skip(Skipped.INCOMPLETE_INJECTION, bucket.measurementCount());
+            return Optional.empty();
         }
-        bucket.readingsByDevice().forEach((deviceId, reading) ->
-                warnIfInconsistent(reading, key.active() ? "active power" : "reactive power", deviceId));
-        summedIntoInjections += bucket.readingCount() - 1;
+        bucket.measurementsByDevice().forEach((deviceId, measurement) ->
+                warnIfInconsistent(measurement, key.active() ? "active power" : "reactive power", deviceId));
+        summedIntoInjections += bucket.measurementCount() - 1;
         // the terminal convention points into the equipment, a bus injection points out of it
         double valuePu = -bucket.sum() / PerUnit.SB;
         double sigmaPu = bucket.standardDeviation() / PerUnit.SB;
-        aggregated.add(new LfMeasurement(injectionType(key.active()), bucket.lfBus(), valuePu,
+        return Optional.of(new LfMeasurement(injectionType(key.active()), bucket.lfBus(), valuePu,
                 floored(sigmaPu, valuePu), bucket.sourceMeasurementIds()));
     }
 
@@ -299,33 +307,32 @@ public class MeasurementAggregator {
      * A bus with no device injects nothing; that enters as a zero-valued pseudo-measurement. The
      * star bus of a three winding transformer is one by construction and has no IIDM bus to ask.
      */
-    private void addZeroInjections(Network network, List<LfMeasurement> aggregated) {
-        if (settings.getZeroInjectionMode() == ZeroInjectionMode.IGNORED) {
-            return;
+    private List<LfMeasurement> zeroInjectionLfMeasurements(Network network) {
+        if (parameters.getZeroInjectionMode() == ZeroInjectionMode.IGNORED) {
+            return List.of();
         }
+        List<LfMeasurement> zeroInjections = new ArrayList<>();
         for (LfBus lfBus : lfNetwork.getBuses()) {
             if (lfBus instanceof LfStarBus || hasNoDevice(network, lfBus)) {
-                addZeroInjection(lfBus, true, aggregated);
-                addZeroInjection(lfBus, false, aggregated);
+                zeroInjections.add(zeroInjection(lfBus, true));
+                zeroInjections.add(zeroInjection(lfBus, false));
             }
         }
+        zeroInjectionsAdded = zeroInjections.size();
+        return zeroInjections;
     }
 
-    private boolean hasNoDevice(Network network, LfBus lfBus) {
-        Bus bus = settings.isBreakers()
-                ? network.getBusBreakerView().getBus(lfBus.getId())
-                : network.getBusView().getBus(lfBus.getId());
+    private static boolean hasNoDevice(Network network, LfBus lfBus) {
+        Bus bus = network.getBusView().getBus(lfBus.getId());
         return bus != null && devicesAt(bus) == 0;
     }
 
-    private void addZeroInjection(LfBus lfBus, boolean active, List<LfMeasurement> aggregated) {
-        aggregated.add(LfMeasurement.of(injectionType(active), lfBus, 0,
-                settings.getZeroInjectionStandardDeviationPu()));
-        zeroInjectionsAdded++;
+    private LfMeasurement zeroInjection(LfBus lfBus, boolean active) {
+        return LfMeasurement.of(injectionType(active), lfBus, 0, parameters.getZeroInjectionStandardDeviationPu());
     }
 
     /**
-     * Applies the duplicate policy to readings that describe the same quantity at the same
+     * Applies the duplicate policy to measurements that describe the same quantity at the same
      * place. Bus injections cannot collide here, since one is formed per bus and quantity.
      */
     private List<LfMeasurement> resolveDuplicates(List<LfMeasurement> measurements) {
@@ -340,21 +347,21 @@ public class MeasurementAggregator {
                 resolved.add(group.get(0));
                 continue;
             }
-            switch (settings.getDuplicateMeasurementPolicy()) {
+            switch (parameters.getDuplicateMeasurementPolicy()) {
                 case KEEP_ALL -> resolved.addAll(group);
-                case MERGE_INVERSE_VARIANCE -> resolved.add(merged(group));
+                case MERGE_INVERSE_VARIANCE -> resolved.add(mergeByInverseVariance(group));
                 case THROW -> throw new PowsyblException(group.size() + " measurements of "
                         + entry.getKey().type() + " at " + entry.getKey().element().getId()
-                        + ": duplicate measurement policy is " + settings.getDuplicateMeasurementPolicy());
+                        + ": duplicate measurement policy is " + parameters.getDuplicateMeasurementPolicy());
             }
         }
         return resolved;
     }
 
-    private static LfMeasurement merged(List<LfMeasurement> group) {
-        DeviceReading combined = group.stream()
-                .map(m -> DeviceReading.of(m.valuePu(), m.sigmaPu()))
-                .reduce(DeviceReading::plus)
+    private static LfMeasurement mergeByInverseVariance(List<LfMeasurement> group) {
+        DeviceMeasurement combined = group.stream()
+                .map(m -> DeviceMeasurement.of(m.valuePu(), m.sigmaPu()))
+                .reduce(DeviceMeasurement::plus)
                 .orElseThrow();
         LfMeasurement first = group.get(0);
         warnIfInconsistent(combined, first.type().toString(), first.element().getId());
@@ -364,17 +371,17 @@ public class MeasurementAggregator {
         return new LfMeasurement(first.type(), first.element(), combined.value(), Math.sqrt(combined.variance()), sourceMeasurementIds);
     }
 
-    /** Merging by inverse variance assumes the readings agree, and nothing else checks that. */
-    private static void warnIfInconsistent(DeviceReading merged, String quantity, String elementId) {
+    /** Merging by inverse variance assumes the measurements agree, and nothing else checks that. */
+    private static void warnIfInconsistent(DeviceMeasurement merged, String quantity, String elementId) {
         if (merged.spread() > INCONSISTENT_MERGE_THRESHOLD) {
-            LOG.warn("Merged {} readings of {} on {} although they lie {} standard deviations apart",
+            LOGGER.warn("Merged {} measurements of {} on {} although they lie {} standard deviations apart",
                     merged.count(), quantity, elementId, Math.round(merged.spread() * 10) / 10.0);
         }
     }
 
     /** IIDM allows a measurement without an id. */
-    private static List<String> idsOf(Measurement reading) {
-        return reading.getId() == null ? List.of() : List.of(reading.getId());
+    private static List<String> idsOf(Measurement measurement) {
+        return measurement.getId() == null ? List.of() : List.of(measurement.getId());
     }
 
     private static AcEquationType injectionType(boolean active) {
@@ -414,7 +421,7 @@ public class MeasurementAggregator {
     }
 
     private double floored(double sigma, double value) {
-        double floor = settings.getRelativeStandardDeviationFloor() * Math.abs(value);
+        double floor = parameters.getRelativeStandardDeviationFloor() * Math.abs(value);
         return Math.max(sigma, floor);
     }
 
@@ -426,8 +433,8 @@ public class MeasurementAggregator {
         return Optional.ofNullable(lfNetwork.getBusById(bus.getId()));
     }
 
-    private Bus busOf(Terminal terminal) {
-        return Networks.getBus(terminal, settings.isBreakers());
+    private static Bus busOf(Terminal terminal) {
+        return Networks.getBus(terminal, false);
     }
 
     private Optional<ResolvedSide> branchOf(Connectable<?> connectable, Terminal terminal) {
@@ -439,7 +446,7 @@ public class MeasurementAggregator {
         // the bus is in this network, so a branch that is not must be one the model does not carry
         LfBranch branch = lfNetwork.getBranchById(branchIdOf(connectable, terminal));
         if (branch == null) {
-            LOG.warn("Ignored measurement on {}: no branch of that identifier in network {}",
+            LOGGER.warn("Ignored measurement on {}: no branch of that identifier in network {}",
                     connectable.getId(), lfNetwork);
             skip(Skipped.UNMODELLED_ELEMENT);
             return Optional.empty();
@@ -462,7 +469,7 @@ public class MeasurementAggregator {
 
     /**
      * A three winding transformer is one connectable in IIDM and three branches in an
-     * {@code LfNetwork}, one per leg, so a reading on it resolves through the leg its
+     * {@code LfNetwork}, one per leg, so a measurement on it resolves through the leg its
      * terminal belongs to. The two boundary lines of a tie line are one branch.
      */
     private static String branchIdOf(Connectable<?> connectable, Terminal terminal) {
@@ -489,7 +496,7 @@ public class MeasurementAggregator {
         return side.getNum() <= terminals.size() ? terminals.get(side.getNum() - 1) : null;
     }
 
-    /** Why a reading was left out. Each reason is counted for the summary logged per network. */
+    /** Why a measurement was left out. Each reason is counted for the summary logged per network. */
     private enum Skipped {
         INVALID("flagged invalid"),
         NOT_FINITE("value is not a finite number"),
@@ -522,15 +529,15 @@ public class MeasurementAggregator {
     }
 
     /**
-     * Accounts for every reading the network carried. A feed that silently loses a tenth of its
+     * Accounts for every measurement the network carried. A feed that silently loses a tenth of its
      * measurements looks the same as one that does not, so the counts say where they went.
-     * Readings outside this network are normal, since one network per connected component is
+     * Measurements outside this network are normal, since one network per connected component is
      * aggregated separately.
      */
-    private void logSummary(int readCount, int produced, int merged) {
+    private void logSummary(int iidmMeasurementCount, int produced, int merged) {
         int skippedCount = skipped.values().stream().mapToInt(Integer::intValue).sum();
         if (skippedCount == 0 && merged == 0 && summedIntoInjections == 0 && zeroInjectionsAdded == 0) {
-            LOG.info("Network {}: aggregated {} measurements from {} readings", lfNetwork, produced, readCount);
+            LOGGER.info("Network {}: aggregated {} measurements from {} IIDM measurements", lfNetwork, produced, iidmMeasurementCount);
             return;
         }
         StringBuilder detail = new StringBuilder();
@@ -550,23 +557,23 @@ public class MeasurementAggregator {
         if (zeroInjectionsAdded > 0) {
             detail.append(", ").append(zeroInjectionsAdded).append(" added at zero injection buses");
         }
-        LOG.info("Network {}: aggregated {} measurements from {} readings{}",
-                lfNetwork, produced, readCount, detail);
+        LOGGER.info("Network {}: aggregated {} measurements from {} IIDM measurements{}",
+                lfNetwork, produced, iidmMeasurementCount, detail);
     }
 
     /**
-     * One device's reading, held as weighted sums so that several meters merge by inverse variance
+     * One device's measurement, held as weighted sums so that several meters merge by inverse variance
      * and their disagreement can be measured.
      */
-    private record DeviceReading(double weightedValue, double weight, double weightedSquare, int count) {
+    private record DeviceMeasurement(double weightedValue, double weight, double weightedSquare, int count) {
 
-        private static DeviceReading of(double value, double standardDeviation) {
+        private static DeviceMeasurement of(double value, double standardDeviation) {
             double weight = 1 / (standardDeviation * standardDeviation);
-            return new DeviceReading(weight * value, weight, weight * value * value, 1);
+            return new DeviceMeasurement(weight * value, weight, weight * value * value, 1);
         }
 
-        private DeviceReading plus(DeviceReading other) {
-            return new DeviceReading(weightedValue + other.weightedValue, weight + other.weight,
+        private DeviceMeasurement plus(DeviceMeasurement other) {
+            return new DeviceMeasurement(weightedValue + other.weightedValue, weight + other.weight,
                     weightedSquare + other.weightedSquare, count + other.count);
         }
 
@@ -579,20 +586,20 @@ public class MeasurementAggregator {
         }
 
         /**
-         * How far apart the merged readings lie, in standard deviations. For two readings it is
+         * How far apart the merged measurements lie, in standard deviations. For two measurements it is
          * their difference over the standard deviation of that difference. Zero for a single one.
          */
         private double spread() {
             if (count < 2) {
                 return 0;
             }
-            // the weighted squared distance of the readings to their merged value, per degree of freedom
+            // the weighted squared distance of the measurements to their merged value, per degree of freedom
             double chiSquare = weightedSquare - weightedValue * weightedValue / weight;
             return Math.sqrt(Math.max(chiSquare, 0) / (count - 1));
         }
     }
 
-    /** Two readings are duplicates when they share a type and an element. */
+    /** Two measurements are duplicates when they share a type and an element. */
     private record DuplicateKey(AcEquationType type, LfElement element) {
 
         private static DuplicateKey of(LfMeasurement measurement) {
@@ -607,7 +614,7 @@ public class MeasurementAggregator {
     }
 
     /**
-     * The device readings seen at one bus for one quantity, and the bus they sit on, so the
+     * The device measurements seen at one bus for one quantity, and the bus they sit on, so the
      * policy can ask how many of its devices carry a meter.
      */
     private static final class InjectionBucket {
@@ -616,11 +623,11 @@ public class MeasurementAggregator {
 
         private final Bus bus;
 
-        private final Map<String, DeviceReading> readingsByDevice = new LinkedHashMap<>();
+        private final Map<String, DeviceMeasurement> measurementsByDevice = new LinkedHashMap<>();
 
         private final List<String> sourceMeasurementIds = new ArrayList<>();
 
-        private int readingCount;
+        private int measurementCount;
 
         private InjectionBucket(LfBus lfBus, Bus bus) {
             this.lfBus = lfBus;
@@ -629,27 +636,27 @@ public class MeasurementAggregator {
 
         /**
          * Several meters on one device read the same power, so they are merged by inverse variance
-         * into one reading of that device before the devices are summed. The duplicate measurement
+         * into one measurement of that device before the devices are summed. The duplicate measurement
          * policy does not apply to them.
          */
         private void add(String deviceId, String measurementId, double value, double standardDeviation) {
-            readingCount++;
+            measurementCount++;
             if (measurementId != null) {
                 sourceMeasurementIds.add(measurementId);
             }
-            readingsByDevice.merge(deviceId, DeviceReading.of(value, standardDeviation), DeviceReading::plus);
+            measurementsByDevice.merge(deviceId, DeviceMeasurement.of(value, standardDeviation), DeviceMeasurement::plus);
         }
 
         private List<String> sourceMeasurementIds() {
             return sourceMeasurementIds;
         }
 
-        private Map<String, DeviceReading> readingsByDevice() {
-            return readingsByDevice;
+        private Map<String, DeviceMeasurement> measurementsByDevice() {
+            return measurementsByDevice;
         }
 
-        private int readingCount() {
-            return readingCount;
+        private int measurementCount() {
+            return measurementCount;
         }
 
         private LfBus lfBus() {
@@ -657,15 +664,15 @@ public class MeasurementAggregator {
         }
 
         private double sum() {
-            return readingsByDevice.values().stream().mapToDouble(DeviceReading::value).sum();
+            return measurementsByDevice.values().stream().mapToDouble(DeviceMeasurement::value).sum();
         }
 
         private double standardDeviation() {
-            return Math.sqrt(readingsByDevice.values().stream().mapToDouble(DeviceReading::variance).sum());
+            return Math.sqrt(measurementsByDevice.values().stream().mapToDouble(DeviceMeasurement::variance).sum());
         }
 
         private int meteredDeviceCount() {
-            return readingsByDevice.size();
+            return measurementsByDevice.size();
         }
 
         private long deviceCount() {

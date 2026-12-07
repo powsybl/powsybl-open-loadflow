@@ -15,7 +15,7 @@ package com.powsybl.openloadflow.se.solver;
  * @param maxStep       the largest change one iteration may apply to a state variable, per unit or
  *                      radians; a longer step is scaled down to it. Infinite to apply every step whole
  * @param excludeCurrentsOnFirstIteration whether the first iteration leaves current magnitude
- *                      readings out. A current magnitude has no derivative where the current is
+ *                      measurements out. A current magnitude has no derivative where the current is
  *                      zero, which is where a flat start puts a branch without shunt admittance
  *
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}

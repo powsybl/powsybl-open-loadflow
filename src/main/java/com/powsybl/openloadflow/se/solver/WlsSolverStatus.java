@@ -15,7 +15,7 @@ public enum WlsSolverStatus {
     CONVERGED,
     /** The iteration reached its cap before meeting the tolerance, without being stopped as diverging. */
     MAX_ITERATION_REACHED,
-    /** The gain matrix could not be factorized: the readings leave the state undetermined. */
+    /** The gain matrix could not be factorized: the measurements leave the state undetermined. */
     SINGULAR_GAIN_MATRIX,
     /** The iteration diverged or left the finite numbers. */
     SOLVER_FAILED

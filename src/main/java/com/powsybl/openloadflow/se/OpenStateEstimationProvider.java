@@ -128,7 +128,7 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
 
     private StateEstimationResult run(Network network, String variantId, StateEstimationParameters parameters,
                                       ReportNode reportNode) {
-        MeasurementAggregation aggregation = new MeasurementAggregation()
+        MeasurementAggregationParameters aggregation = new MeasurementAggregationParameters()
                 .setBusInjectionPolicy(parameters.getBusInjectionPolicy())
                 .setDuplicateMeasurementPolicy(parameters.getDuplicateMeasurementPolicy())
                 .setZeroInjectionMode(parameters.getZeroInjectionMode())

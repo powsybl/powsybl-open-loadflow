@@ -51,10 +51,10 @@ public final class WlsResult {
      * @param iterationCount how many iterations were run
      * @param referenceBusIds the buses whose angles were held fixed, one per synchronous component
      * @param objectiveFunctionValue the weighted sum of squared residuals at the solution
-     * @param degreesOfFreedom the readings in excess of the unknowns
+     * @param degreesOfFreedom the measurements in excess of the unknowns
      * @param busResults the estimated state and the injection it implies, one entry per bus
      * @param branchResults the flows and currents the state implies, one entry per branch connected at both ends
-     * @param measurementResults one entry per reading, in the order the readings were given
+     * @param measurementResults one entry per measurement, in the order the measurements were given
      */
     public WlsResult(Status status, String statusText, int iterationCount, List<String> referenceBusIds,
                      double objectiveFunctionValue, int degreesOfFreedom, List<BusResult> busResults,
@@ -71,7 +71,7 @@ public final class WlsResult {
     }
 
     /**
-     * {@code UNOBSERVABLE} where the gain matrix is singular, so the readings leave the state
+     * {@code UNOBSERVABLE} where the gain matrix is singular, so the measurements leave the state
      * undetermined, and {@code FAILED} where the iteration diverged or hit a value it cannot use.
      */
     public Status getStatus() {
@@ -106,7 +106,7 @@ public final class WlsResult {
         return objectiveFunctionValue;
     }
 
-    /** Readings minus unknowns, for the chi-square test. Zero or less leaves nothing to test. */
+    /** Measurements minus unknowns, for the chi-square test. Zero or less leaves nothing to test. */
     public int getDegreesOfFreedom() {
         return degreesOfFreedom;
     }
@@ -122,8 +122,8 @@ public final class WlsResult {
     }
 
     /**
-     * What each meter read against what the estimate says it should, one entry per reading, in the
-     * order the readings were given. This is what a bad data detection is run on.
+     * What each meter read against what the estimate says it should, one entry per measurement, in the
+     * order the measurements were given. This is what a bad data detection is run on.
      */
     public List<MeasurementResult> getMeasurementResults() {
         return measurementResults;
@@ -135,10 +135,10 @@ public final class WlsResult {
      * <p>The injection is what the generators, loads and other devices at the bus put into the
      * network together, positive for generation. It is the sum of the flows leaving the bus into
      * its branches and shunt compensators, so it is {@code NaN} where one of those depends on a
-     * bus no reading reaches.</p>
+     * bus no measurement reaches.</p>
      *
      * <p>A standard deviation is {@code NaN} where the quantity is not an unknown: the angle of a
-     * reference bus is held fixed, and a bus no reading reaches has no state to estimate.</p>
+     * reference bus is held fixed, and a bus no measurement reaches has no state to estimate.</p>
      *
      * @param busId the identifier of the bus
      * @param voltageLevelId the identifier of the voltage level holding the bus
@@ -178,31 +178,31 @@ public final class WlsResult {
     }
 
     /**
-     * One reading compared with the value the estimated state gives for the same quantity.
+     * One measurement compared with the value the estimated state gives for the same quantity.
      *
-     * <p>The residual is the reading minus that value. Two numbers derived from it serve bad
+     * <p>The residual is the measurement minus that value. Two numbers derived from it serve bad
      * data detection:</p>
      * <ul>
      *   <li>{@code normalizedResidual} is the residual divided by its own standard deviation. It
-     *       has no unit, so readings of different quantities and precisions can be compared.</li>
-     *   <li>{@code redundancy} is the share of an error in the reading that shows up in its
-     *       residual. Near 1, other readings determine the same quantity and almost the whole
-     *       error shows. At 0, no other reading does: the estimate follows the reading exactly,
+     *       has no unit, so measurements of different quantities and precisions can be compared.</li>
+     *   <li>{@code redundancy} is the share of an error in the measurement that shows up in its
+     *       residual. Near 1, other measurements determine the same quantity and almost the whole
+     *       error shows. At 0, no other measurement does: the estimate follows the measurement exactly,
      *       the residual is zero and an error in it cannot be detected.</li>
      * </ul>
      *
      * @param elementId the identifier of the bus or branch the meter sits on
      * @param type what the meter reads, and at which side for a branch quantity
      * @param sourceMeasurementIds see {@link LfMeasurement#sourceMeasurementIds()}
-     * @param value the reading, in the unit IIDM uses for the quantity
+     * @param value the measurement, in the unit IIDM uses for the quantity
      * @param estimatedValue what the estimate says this meter should read, in the same unit
-     * @param residual the reading less the estimated value, in the same unit
-     * @param standardDeviation the standard deviation the estimation used for the reading, after any
+     * @param residual the measurement less the estimated value, in the same unit
+     * @param standardDeviation the standard deviation the estimation used for the measurement, after any
      *                          summing, merging and floor, in the same unit
      * @param normalizedResidual the residual divided by its own standard deviation, or {@code NaN}
      *                           where the measurement is critical or the gain matrix could not be
      *                           factorized
-     * @param redundancy the share of an error in the reading that shows up in its residual, between
+     * @param redundancy the share of an error in the measurement that shows up in its residual, between
      *                   0 and 1, reported as exactly 0 below
      *                   {@link WlsStateEstimator#MINIMUM_TESTABLE_REDUNDANCY}, or {@code NaN}
      *                   where the gain matrix could not be factorized
@@ -219,16 +219,16 @@ public final class WlsResult {
         }
 
         /**
-         * Whether the estimate reproduces this reading whatever it says, which is the case when
+         * Whether the estimate reproduces this measurement whatever it says, which is the case when
          * nothing else determines the quantity it reads. Removing it would leave the network
-         * unobservable, and no error in it can be detected. The residual of such a reading is
+         * unobservable, and no error in it can be detected. The residual of such a measurement is
          * zero by construction, so {@link #normalizedResidual()} is {@code NaN}.
          */
         public boolean isCritical() {
             return redundancy == 0;
         }
 
-        /** What this reading contributes to the objective function. */
+        /** What this measurement contributes to the objective function. */
         public double weightedSquaredResidual() {
             double normalized = residual / standardDeviation;
             return normalized * normalized;

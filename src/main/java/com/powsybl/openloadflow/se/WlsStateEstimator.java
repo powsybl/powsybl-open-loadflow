@@ -48,9 +48,9 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * AC weighted-least-squares state estimator. It builds the measurement model of a set of readings
+ * AC weighted-least-squares state estimator. It builds the measurement model of a set of measurements
  * in the load flow's {@code EquationSystem}, hands the minimization to a {@link WlsSolver}, and
- * reports the state it ended on with the accuracy the readings allow.
+ * reports the state it ended on with the accuracy the measurements allow.
  *
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
  */
@@ -170,11 +170,11 @@ public class WlsStateEstimator {
         }
         if (problem.getUnknownCount() == 0) {
             return buildResult(Status.UNOBSERVABLE,
-                    "No reading depends on the state of the network, so there is nothing to estimate", 0, null, null);
+                    "No measurement depends on the state of the network, so there is nothing to estimate", 0, null, null);
         }
         Optional<LfBus> unpinned = problem.findBusWithUnpinnedAngle();
         if (unpinned.isPresent()) {
-            return buildResult(Status.UNOBSERVABLE, "No reading ties the voltage angle at bus "
+            return buildResult(Status.UNOBSERVABLE, "No measurement ties the voltage angle at bus "
                     + unpinned.get().getId() + " to an angle reference bus, so it is determined only up to an"
                     + " arbitrary shift", 0, null, null);
         }
@@ -183,7 +183,7 @@ public class WlsStateEstimator {
                      new JacobianMatrix<>(equationSystem, matrixFactory)) {
             WlsSolver solver = solverFactory.create(problem, jacobian, parameters);
             WlsSolverResult solved = solver.run();
-            // the solver's last linearization is one step behind the final state and may have left readings out
+            // the solver's last linearization is one step behind the final state and may have left measurements out
             WlsProblem.ScaledJacobian linearization = problem.scaleJacobian(jacobian.getMatrix(), true);
             return buildResultWithAccuracy(solver, solved, linearization);
         }
@@ -283,7 +283,7 @@ public class WlsStateEstimator {
             int phi = row(bus, AcVariableType.BUS_PHI);
             busResults.add(new WlsResult.BusResult(bus.getId(), bus.getVoltageLevelId(),
                     value(x, v) * bus.getNominalV(),
-                    // no reading involves the angle of a reference bus that is a component by itself
+                    // no measurement involves the angle of a reference bus that is a component by itself
                     bus.isReference() && v >= 0 && phi < 0 ? 0 : Math.toDegrees(value(x, phi)),
                     estimated(bus, AcEquationType.BUS_TARGET_P),
                     estimated(bus, AcEquationType.BUS_TARGET_Q),

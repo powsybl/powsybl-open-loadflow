@@ -25,10 +25,10 @@ import java.util.Optional;
 
 /**
  * The weighted least squares problem a {@link WlsSolver} works on: the measurement model h(x),
- * what each reading says, how far it is trusted and which state variables are unknowns.
+ * what each measurement says, how far it is trusted and which state variables are unknowns.
  *
  * <p>h lives in the load flow's {@code EquationSystem}, keyed on {@code AcEquationType}. Two
- * readings of the same quantity share an equation and a row of H but keep their own residuals.
+ * measurements of the same quantity share an equation and a row of H but keep their own residuals.
  * The angle of each reference bus is not an unknown.</p>
  *
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
@@ -46,7 +46,7 @@ public final class WlsProblem {
 
     private final EquationSystem<AcVariableType, AcEquationType> equationSystem;
 
-    /** The equation of each reading, in reading order; two readings of one quantity share it. */
+    /** The equation of each measurement, in measurement order; two measurements of one quantity share it. */
     private final List<Equation<AcVariableType, AcEquationType>> equations;
 
     private final double[] values;
@@ -55,7 +55,7 @@ public final class WlsProblem {
 
     private final MatrixFactory matrixFactory;
 
-    /** Per equation, the square root of the summed weight of every reading of that quantity. */
+    /** Per equation, the square root of the summed weight of every measurement of that quantity. */
     private final double[] sqrtWeight;
 
     /** Per equation, whether it is a current magnitude. */
@@ -69,9 +69,9 @@ public final class WlsProblem {
     /**
      * @param network            the network the equations are written on
      * @param equationSystem     the measurement model
-     * @param equations          the equation of each reading, in reading order
-     * @param values             what each reading says, per unit
-     * @param standardDeviations the standard deviation of each reading, per unit
+     * @param equations          the equation of each measurement, in measurement order
+     * @param values             what each measurement says, per unit
+     * @param standardDeviations the standard deviation of each measurement, per unit
      * @param matrixFactory      creates the matrices handed to a solver
      */
     public WlsProblem(LfNetwork network, EquationSystem<AcVariableType, AcEquationType> equationSystem,
@@ -83,14 +83,14 @@ public final class WlsProblem {
         this.values = values.clone();
         this.matrixFactory = Objects.requireNonNull(matrixFactory);
         if (values.length != equations.size() || standardDeviations.length != equations.size()) {
-            throw new IllegalArgumentException("Expected one value and one standard deviation per reading");
+            throw new IllegalArgumentException("Expected one value and one standard deviation per measurement");
         }
         weights = new double[values.length];
         for (int i = 0; i < weights.length; i++) {
             weights[i] = 1 / (standardDeviations[i] * standardDeviations[i]);
         }
 
-        // readings sharing a row of H add their weights
+        // measurements sharing a row of H add their weights
         int equationCount = equationSystem.getIndex().getColumnCount();
         sqrtWeight = new double[equationCount];
         current = new boolean[equationCount];
@@ -143,11 +143,11 @@ public final class WlsProblem {
         return equationSystem.getVariableSet().getVariable(bus.getNum(), AcVariableType.BUS_PHI).getRow();
     }
 
-    public int getReadingCount() {
+    public int getMeasurementCount() {
         return values.length;
     }
 
-    /** The measured quantities, which are fewer than the readings where two readings share one. */
+    /** The measured quantities, which are fewer than the measurements where two measurements share one. */
     public int getEquationCount() {
         return sqrtWeight.length;
     }
@@ -156,12 +156,12 @@ public final class WlsProblem {
         return unknownCount;
     }
 
-    /** The column a reading's quantity has in H^T, and so in a scaled Jacobian. */
-    public int getEquationColumn(int reading) {
-        return equations.get(reading).getColumn();
+    /** The column a measurement's quantity has in H^T, and so in a scaled Jacobian. */
+    public int getEquationColumn(int measurement) {
+        return equations.get(measurement).getColumn();
     }
 
-    /** The summed weight of every reading of the quantity in that column. */
+    /** The summed weight of every measurement of the quantity in that column. */
     public double getEquationWeight(int equationColumn) {
         return sqrtWeight[equationColumn] * sqrtWeight[equationColumn];
     }
@@ -171,7 +171,7 @@ public final class WlsProblem {
         return stateRow >= 0 && stateRow < rowToColumn.length ? rowToColumn[stateRow] : -1;
     }
 
-    /** What the meters are predicted to read at the current state, per unit, in reading order. */
+    /** What the meters are predicted to read at the current state, per unit, in measurement order. */
     public double[] evaluate() {
         double[] h = new double[equations.size()];
         for (int i = 0; i < h.length; i++) {
@@ -180,7 +180,7 @@ public final class WlsProblem {
         return h;
     }
 
-    /** What each meter reads less what the current state predicts, per unit, in reading order. */
+    /** What each meter reads less what the current state predicts, per unit, in measurement order. */
     public double[] residuals() {
         double[] residuals = evaluate();
         for (int i = 0; i < residuals.length; i++) {
@@ -204,7 +204,7 @@ public final class WlsProblem {
      * shift as derivatives that were zero at a flat start become non-zero.
      *
      * @param transposedJacobian H^T, as {@code JacobianMatrix} holds it
-     * @param withCurrents       whether current magnitude readings take part; their columns are
+     * @param withCurrents       whether current magnitude measurements take part; their columns are
      *                           left empty otherwise
      * @return the scaled matrix and whether every derivative in it was a finite number
      */
@@ -225,7 +225,7 @@ public final class WlsProblem {
 
     /**
      * H^T W (z - h(x)), formed against a scaled Jacobian, whose columns already carry sqrt(w).
-     * A reading whose column the scaled Jacobian leaves empty contributes nothing.
+     * A measurement whose column the scaled Jacobian leaves empty contributes nothing.
      */
     public double[] projectResiduals(Matrix scaledJacobian, double[] residuals) {
         double[] residualPerQuantity = new double[sqrtWeight.length];
@@ -253,11 +253,11 @@ public final class WlsProblem {
     }
 
     /**
-     * A bus whose angle is an unknown that no reading ties to a reference bus. Readings couple the
+     * A bus whose angle is an unknown that no measurement ties to a reference bus. Measurements couple the
      * buses whose variables they share. A coupled group without a reference bus can shift all its
-     * angles together without changing any reading, which makes the gain matrix singular. Round-off
+     * angles together without changing any measurement, which makes the gain matrix singular. Round-off
      * can let a numerical factorization of it succeed anyway, so this method detects the case
-     * before any factorization, from which readings share variables.
+     * before any factorization, from which measurements share variables.
      */
     public Optional<LfBus> findBusWithUnpinnedAngle() {
         int[] group = new int[network.getBuses().size()];

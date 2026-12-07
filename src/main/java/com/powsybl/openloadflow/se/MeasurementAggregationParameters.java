@@ -14,12 +14,18 @@ import com.powsybl.stateestimation.StateEstimationParameters.ZeroInjectionMode;
 import java.util.Objects;
 
 /**
- * Settings that decide what the aggregated measurement set means, as opposed to how it is
- * assembled.
+ * Parameters of {@link MeasurementAggregator}:
+ *
+ * <ul>
+ *   <li>the policy for forming a bus injection from the devices of a bus;</li>
+ *   <li>the policy for duplicate measurements;</li>
+ *   <li>the treatment of a bus without devices;</li>
+ *   <li>the lower bound on standard deviations.</li>
+ * </ul>
  *
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
  */
-public class MeasurementAggregation {
+public class MeasurementAggregationParameters {
 
     private BusInjectionPolicy busInjectionPolicy = BusInjectionPolicy.REQUIRE_ALL_METERED;
 
@@ -31,19 +37,17 @@ public class MeasurementAggregation {
 
     private double relativeStandardDeviationFloor = 0.0;
 
-    private boolean breakers = false;
-
     public BusInjectionPolicy getBusInjectionPolicy() {
         return busInjectionPolicy;
     }
 
-    public MeasurementAggregation setBusInjectionPolicy(BusInjectionPolicy busInjectionPolicy) {
+    public MeasurementAggregationParameters setBusInjectionPolicy(BusInjectionPolicy busInjectionPolicy) {
         this.busInjectionPolicy = Objects.requireNonNull(busInjectionPolicy);
         return this;
     }
 
     /**
-     * What happens to readings of the same quantity at the same bus or branch side. Several meters
+     * What happens to measurements of the same quantity at the same bus or branch side. Several meters
      * on one device at a bus are outside this policy: they are always merged by inverse variance,
      * before the devices are summed into the bus injection.
      */
@@ -51,7 +55,7 @@ public class MeasurementAggregation {
         return duplicateMeasurementPolicy;
     }
 
-    public MeasurementAggregation setDuplicateMeasurementPolicy(DuplicateMeasurementPolicy duplicateMeasurementPolicy) {
+    public MeasurementAggregationParameters setDuplicateMeasurementPolicy(DuplicateMeasurementPolicy duplicateMeasurementPolicy) {
         this.duplicateMeasurementPolicy = Objects.requireNonNull(duplicateMeasurementPolicy);
         return this;
     }
@@ -61,7 +65,7 @@ public class MeasurementAggregation {
     }
 
     /** A bus with no device, or the star bus of a three winding transformer, injects nothing. */
-    public MeasurementAggregation setZeroInjectionMode(ZeroInjectionMode zeroInjectionMode) {
+    public MeasurementAggregationParameters setZeroInjectionMode(ZeroInjectionMode zeroInjectionMode) {
         if (zeroInjectionMode == ZeroInjectionMode.EQUALITY_CONSTRAINT) {
             throw new IllegalArgumentException("Zero injections as equality constraints are not supported");
         }
@@ -71,14 +75,14 @@ public class MeasurementAggregation {
 
     /**
      * The standard deviation given to a zero injection pseudo-measurement, per unit. The relative
-     * floor has no effect on it, because that floor is a fraction of the reading and the reading
+     * floor has no effect on it, because that floor is a fraction of the measurement and the measurement
      * is zero.
      */
     public double getZeroInjectionStandardDeviationPu() {
         return zeroInjectionStandardDeviationPu;
     }
 
-    public MeasurementAggregation setZeroInjectionStandardDeviationPu(double zeroInjectionStandardDeviationPu) {
+    public MeasurementAggregationParameters setZeroInjectionStandardDeviationPu(double zeroInjectionStandardDeviationPu) {
         if (!Double.isFinite(zeroInjectionStandardDeviationPu) || zeroInjectionStandardDeviationPu <= 0) {
             throw new IllegalArgumentException("Zero injection standard deviation must be a positive finite number, was "
                     + zeroInjectionStandardDeviationPu);
@@ -88,37 +92,24 @@ public class MeasurementAggregation {
     }
 
     /**
-     * Lower bound on a reading's standard deviation, as a fraction of the reading itself.
-     * Applied to each reading as it is converted, and to a bus injection once its devices are
-     * summed, so two readings merged as duplicates can still land below it. Zero, the default,
+     * Lower bound on a measurement's standard deviation, as a fraction of the measurement itself.
+     * Applied to each measurement as it is converted, and to a bus injection once its devices are
+     * summed, so two measurements merged as duplicates can still land below it. Zero, the default,
      * applies no floor.
      *
-     * <p>The floor grows with the reading, so a grossly wrong reading gets a larger standard
+     * <p>The floor grows with the measurement, so a grossly wrong measurement gets a larger standard
      * deviation and a smaller normalized residual, which can hide it from a bad data detection.</p>
      */
     public double getRelativeStandardDeviationFloor() {
         return relativeStandardDeviationFloor;
     }
 
-    public MeasurementAggregation setRelativeStandardDeviationFloor(double relativeStandardDeviationFloor) {
+    public MeasurementAggregationParameters setRelativeStandardDeviationFloor(double relativeStandardDeviationFloor) {
         if (!Double.isFinite(relativeStandardDeviationFloor) || relativeStandardDeviationFloor < 0) {
             throw new IllegalArgumentException("Relative standard deviation floor must be a finite number and not negative, was "
                     + relativeStandardDeviationFloor);
         }
         this.relativeStandardDeviationFloor = relativeStandardDeviationFloor;
-        return this;
-    }
-
-    /**
-     * Which topology view a terminal is resolved through. Must match the view the
-     * {@code LfNetwork} was built with, or the bus identifiers will not line up.
-     */
-    public boolean isBreakers() {
-        return breakers;
-    }
-
-    public MeasurementAggregation setBreakers(boolean breakers) {
-        this.breakers = breakers;
         return this;
     }
 }

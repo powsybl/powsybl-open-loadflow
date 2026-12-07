@@ -10,8 +10,8 @@ breaking changes without backward compatibility.
 
 ## Running it
 
-PowSyBl Core has a `state-estimation-api` module since
-[powsybl-core#4144](https://github.com/powsybl/powsybl-core/pull/4144). The module does not
+PowSyBl Core defines a
+[state estimation API](inv:powsyblcore:*:*#simulation/state_estimation/index). The API does not
 depend on a solver. It defines three operations that a provider implements,
 `analyseObservability`, `estimate` and `detectBadData`, and the parameters and results they use.
 `OpenStateEstimationProvider` is such a provider. It is registered under the name `OpenLoadFlow`:
@@ -25,6 +25,9 @@ The measurements are read from the `Measurements` extension of the equipment of 
 Each synchronous component in scope is loaded as an `LfNetwork` in the bus view and estimated by
 a `WlsStateEstimator`. When the network holds detailed DC equipment, the synchronous components
 it connects are loaded as one `LfNetwork` and estimated together.
+
+A `MeasurementAggregator` converts the IIDM measurements of the network into `LfMeasurement`s on
+the buses and branches of the `LfNetwork`, see [Measurement aggregation](#measurement-aggregation).
 
 Only `estimate` is implemented. `analyseObservability` and `detectBadData` throw an
 `UnsupportedOperationException`.
@@ -43,7 +46,7 @@ Only `estimate` is implemented. `analyseObservability` and `detectBadData` throw
 
 `checkParameters` returns false for `EQUALITY_CONSTRAINT`, which is the only setting `estimate`
 refuses. The tolerance, the maximum number of iterations and the two safeguards of
-`WlsParameters` keep their default values. There is no parameter extension for them yet.
+`WlsParameters` keep their default values, see [Limitations](#limitations).
 
 ### Results
 
@@ -54,7 +57,7 @@ refuses. The tolerance, the maximum number of iterations and the two safeguards 
 | `BranchResult` | Lines, two-winding transformers, tie lines, and boundary lines that are not part of a tie line. For such a boundary line, side 1 is the network side |
 | `ThreeWindingsTransformerResult` | The three legs. The values of a leg without an estimate are `NaN` |
 | `InjectionResult` | A shunt compensator, computed from the voltage at its bus. A generator, load or other device when it is the only one at its bus. The estimate gives only the sum of the devices of a bus, so devices that share a bus are not reported |
-| `MeasurementResult` | One per IIDM measurement used in a reading, in the sign convention of the measurement. Measurements summed into a bus injection or merged as duplicates all carry the values of the resulting reading |
+| `MeasurementResult` | One per IIDM measurement that the estimation used, in the sign convention of that IIDM measurement. IIDM measurements that were summed into a bus injection or merged as duplicates all carry the values of the resulting `LfMeasurement` |
 | `QuantityAccuracy` | The standard deviation of each estimated voltage magnitude. The accuracy of flows and injections is not reported yet |
 
 A component whose status is not `ESTIMATED` contributes only its `ComponentResult`, because the
@@ -77,9 +80,9 @@ voltages already in the network, or a DC load flow.
 One voltage angle per synchronous component is fixed as the reference. It is not an unknown and
 has no column in the gain matrix.
 
-A branch that is open at one end still carries its charging current. A reading at its connected
+A branch that is open at one end still carries its charging current. A measurement at its connected
 end is modeled with the open-branch terms of the load flow. If such a branch has no shunt
-admittance, it carries no current. A current reading at its connected end then does not depend
+admittance, it carries no current. A current measurement at its connected end then does not depend
 on the state, and its whole value remains in its residual.
 
 The measurement model is an `EquationSystem` with one equation per measured quantity, identified
@@ -98,7 +101,7 @@ an `AcSolverFactory`. `GaussNewtonFactory` is the default and the only implement
 
 A solver works on a `WlsProblem`, which gives it:
 
-- the readings and their weights;
+- the measurements and their weights;
 - the unknowns;
 - the residuals at the current state;
 - the matrix `W^(1/2) H^T`, restricted to the unknowns.
@@ -116,10 +119,10 @@ linear algebra.
 
 `WlsParameters` holds two safeguards of the iteration:
 
-- The first iteration ignores current magnitude readings. The derivative of a current magnitude
+- The first iteration ignores current magnitude measurements. The derivative of a current magnitude
   is undefined when the current is zero, and at a flat start the current is zero in every branch
-  without shunt admittance. The other readings must therefore determine the state without the
-  current readings.
+  without shunt admittance. The other measurements must therefore determine the state without the
+  current measurements.
 - A step is scaled down when its largest component exceeds 0.35, in per unit or radians. All
   components are scaled by the same factor, so the direction of the step is kept. This reduces
   the risk that an iteration started far from the solution overshoots and diverges.
@@ -132,10 +135,10 @@ requires a different reaction from the user:
 
 - `UNOBSERVABLE`: the gain matrix could not be factorized. This happens when the measurements do
   not determine the state. Two cases are detected before any factorization, because round-off can
-  let a numerical factorization succeed on them. The first is when no reading depends on any
-  state variable. The second is when the readings of a group of buses relate their angles to each
+  let a numerical factorization succeed on them. The first is when no measurement depends on any
+  state variable. The second is when the measurements of a group of buses relate their angles to each
   other but not to a reference bus. For such a run no accuracy is reported, no residual can be
-  tested, and the redundancy of every reading is `NaN`.
+  tested, and the redundancy of every measurement is `NaN`.
 - `FAILED`: the weighted sum of squared residuals grew in two successive iterations. Gauss-Newton
   on a non-linear model can overshoot once and recover, so one worse iteration is tolerated. Two
   in a row are treated as divergence, and the run is stopped. This status tells a diverging run
@@ -149,7 +152,7 @@ requires a different reaction from the user:
 
 `getStatusText()` explains why a run ended `UNOBSERVABLE` or `FAILED`. It is empty otherwise.
 
-## What is not supported yet
+## Limitations
 
 - Branches without impedance. The load flow handles such a branch by making the flow through it
   an unknown. The estimator does not do that yet. A branch enters the gain matrix with the square
@@ -163,9 +166,15 @@ requires a different reaction from the user:
   for a network loaded at breaker level. A network of four substations loaded with its eleven
   switches diverged with a minimum impedance of 1e-7, and lost 4e-6 per unit of accuracy with
   1e-6. A node-breaker network is therefore estimated through its bus view.
-- A current magnitude reading on a closed branch that carries no current at the estimated state.
+- A current magnitude measurement on a closed branch that carries no current at the estimated state.
   The derivative of the current magnitude is undefined there, as it is at a flat start, and the
   run ends `FAILED`.
+- Solver settings. The provider runs the solver with the default values of `WlsParameters`: the
+  tolerance, the maximum number of iterations and the two safeguards. They can be changed only by
+  using `WlsStateEstimator` directly, because the provider has no parameters extension yet.
+- Report nodes. The provider passes the `ReportNode` of the run parameters to the loading of the
+  network. The measurement aggregation and the estimation do not write to it. Their messages are
+  written to the log.
 
 ## What the estimate comes with
 
@@ -183,17 +192,17 @@ Each run also reports:
 - The standard deviation of every estimated voltage magnitude and angle, computed from the
   diagonal of the inverse of the gain matrix. It depends on where the meters are and how precise
   each one is.
-- For each reading, the residual, the normalized residual and the redundancy. The normalized
+- For each measurement, the residual, the normalized residual and the redundancy. The normalized
   residual is the residual divided by its own standard deviation. It is the value that a bad data
-  detection compares with a threshold. The redundancy is the share of an error in the reading
-  that appears in its residual. It is 0 for a reading that the estimate reproduces exactly, so
+  detection compares with a threshold. The redundancy is the share of an error in the measurement
+  that appears in its residual. It is 0 for a measurement that the estimate reproduces exactly, so
   that an error in it cannot be detected.
-- For each reading, the identifiers of the IIDM measurements it was built from. The Core API
-  identifies a reading by these identifiers, and a bad data result uses them to name a suspect
-  measurement. A reading has several identifiers when device readings were summed into a bus
+- For each measurement, the identifiers of the IIDM measurements it was built from. The Core API
+  identifies a measurement by these identifiers, and a bad data result uses them to name a suspect
+  measurement. A measurement has several identifiers when device measurements were summed into a bus
   injection, or when several meters on one quantity were merged.
 - The weighted sum of squared residuals and the number of degrees of freedom, which is the
-  number of readings minus the number of unknowns. These are the two inputs of a chi-square test.
+  number of measurements minus the number of unknowns. These are the two inputs of a chi-square test.
 
 The inverse of the gain matrix is never computed. Each variance takes one solve with the
 factorized gain matrix: one solve per unknown for the state, and one per measured quantity for
@@ -216,7 +225,7 @@ Two points about these classes matter for a measurement model:
 
 - A measurement Jacobian has more rows than columns. `JacobianMatrix` accepts such a system. Only
   its LU decomposition requires a square one, and the estimator does not use it.
-- A current magnitude reading is an equation of type `BRANCH_TARGET_I1` or `BRANCH_TARGET_I2`.
+- A current magnitude measurement is an equation of type `BRANCH_TARGET_I1` or `BRANCH_TARGET_I2`.
   The load flow does not create equations of these types. It attaches its current magnitude
   terms to the branch as `Evaluable`s.
 
@@ -231,33 +240,33 @@ a derivative that is exactly zero at a flat start is no longer zero after one st
 `MeasurementAggregator` classifies equipment by how `LfNetwork` models it, which sometimes
 differs from its IIDM class:
 
-- A static var compensator is a generator in `LfNetwork`. Its reading is summed into the bus
-  injection like the reading of any other device.
-- An AC/DC converter is not an injection in IIDM. The reading at its AC terminal is summed into
+- A static var compensator is a generator in `LfNetwork`. Its measurement is summed into the bus
+  injection like the measurement of any other device.
+- An AC/DC converter is not an injection in IIDM. The measurement at its AC terminal is summed into
   the bus injection as well. Nothing on its DC side is estimated.
 - A shunt compensator is part of the network admittance. The injection equation already contains
-  its term, so its reading is not used.
+  its term, so its measurement is not used.
 - A boundary line is an injection in IIDM and a branch in `LfNetwork`, alone or as part of a tie
-  line. Its reading is a branch flow.
+  line. Its measurement is a branch flow.
 
-A bus without any device injects no power. By default this is entered as a reading of value zero
+A bus without any device injects no power. By default this is entered as a measurement of value zero
 with a small standard deviation. The star bus of a three-winding transformer is always such a
 bus.
 
 Two meters that read the same quantity at the same place have the same equation and the same row
 of `H`. They differ in their value and in their standard deviation. By default
 `MeasurementAggregator` merges them by inverse variance. `DuplicateMeasurementPolicy` can be set
-to keep both readings instead. In both cases each reading has its own residual, and a merged
-reading names every measurement it was built from.
+to keep both instead. In both cases each resulting `LfMeasurement` has its own residual, and a
+merged `LfMeasurement` names every IIDM measurement it was built from.
 
 Several meters on one device at a bus are handled differently. They are always merged by inverse
-variance into one reading of that device, before the devices are summed into the bus injection.
+variance into one measurement of that device, before the devices are summed into the bus injection.
 The policy does not apply to them.
 
-Merging assumes that the readings agree. When merged readings are more than three standard
+Merging assumes that the measurements agree. When merged measurements are more than three standard
 deviations apart, a warning is logged, because the merged value then lies between them with a
 smaller standard deviation than either.
 
-A relative standard deviation floor grows with the reading it applies to. A grossly wrong reading
+A relative standard deviation floor grows with the measurement it applies to. A grossly wrong measurement
 therefore gets a larger standard deviation and a smaller normalized residual, which can hide it
 from a bad data detection.

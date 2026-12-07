@@ -16,7 +16,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * One meter reading, already normalized to the conventions the estimator works in:
+ * One measurement, already normalized to the conventions the estimator works in:
  *
  * <ul>
  *   <li>per unit, on the network's own base;</li>
@@ -26,10 +26,10 @@ import java.util.Set;
  * </ul>
  *
  * @param type     what is measured, and at which side for a branch quantity
- * @param element  the bus or branch the reading is on
- * @param valuePu  the reading, per unit
- * @param sigmaPu  the standard deviation of the reading, per unit; strictly positive
- * @param sourceMeasurementIds the IIDM measurements behind this reading; several if they were summed
+ * @param element  the bus or branch the measurement is on
+ * @param valuePu  the measurement, per unit
+ * @param sigmaPu  the standard deviation of the measurement, per unit; strictly positive
+ * @param sourceMeasurementIds the IIDM measurements behind this measurement; several if they were summed
  *                             or merged, empty for a pseudo-measurement or a measurement without an id
  *
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
@@ -66,7 +66,7 @@ public record LfMeasurement(AcEquationType type, LfElement element, double value
         return new LfMeasurement(type, element, valuePu, sigmaPu, List.of(sourceMeasurementIds));
     }
 
-    /** The weight this reading carries in the estimate: the inverse of its variance. */
+    /** The weight this measurement carries in the estimate: the inverse of its variance. */
     public double weight() {
         return 1.0 / (sigmaPu * sigmaPu);
     }

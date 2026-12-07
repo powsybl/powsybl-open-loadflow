@@ -17,8 +17,8 @@ import java.util.Objects;
 
 /**
  * Gauss-Newton iteration on the normal equations of the weighted least squares problem. With z
- * the readings, h(x) the measurement function, W the diagonal matrix of the inverse variances of
- * the readings and H the Jacobian of h, each iteration solves
+ * the measurements, h(x) the measurement function, W the diagonal matrix of the inverse variances of
+ * the measurements and H the Jacobian of h, each iteration solves
  *
  * <pre>    (H^T W H) dx = H^T W (z - h(x)),    x &lt;- x + dx</pre>
  *
