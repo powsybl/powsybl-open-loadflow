@@ -526,4 +526,31 @@ class LfNetworkTest extends AbstractSerDeTest {
         assertThrows(PowsyblException.class, first::updateSlackBusesAndReferenceBus,
             "No slack bus could be selected");
     }
+
+    @Test
+    void testAcEmulationStatusChangeUpdatesGenerationTargetP() {
+        // The target P of the converter stations of a HVDC line in AC emulation depends on the status of the AC
+        // emulation: it is zero in linear mode, and the value they hold when the AC emulation is frozen. Freezing
+        // without changing this value (it happens when the set point of the line is already the active power it has
+        // in AC emulation) has to update the generation target P of the bus.
+        Network hvdcNetwork = HvdcNetworkFactory.createWithHvdcInAcEmulation();
+        hvdcNetwork.getHvdcLine("hvdc34").setActivePowerSetpoint(1)
+                .newExtension(HvdcAngleDroopActivePowerControlAdder.class)
+                .withDroop(180).withP0(0f).withEnabled(true).add();
+        LfNetworkParameters parameters = new LfNetworkParameters().setHvdcAcEmulation(true);
+        LfNetwork lfNetwork = LfNetwork.load(hvdcNetwork, new com.powsybl.openloadflow.network.impl.LfNetworkLoaderImpl(), parameters).getFirst();
+        LfHvdc hvdc = lfNetwork.getHvdcById("hvdc34");
+        assertEquals(LfHvdc.AcEmulationControl.AcEmulationStatus.LINEAR_MODE, hvdc.getAcEmulationControl().getAcEmulationStatus());
+        LfBus bus = hvdc.getConverterStation1().getBus();
+        double linearGenerationTargetP = bus.getGenerationTargetP();
+        assertEquals(0, hvdc.getConverterStation1().getTargetP());
+
+        hvdc.updateAcEmulationStatus(LfHvdc.AcEmulationControl.AcEmulationStatus.FROZEN);
+        double frozenTargetP = hvdc.getConverterStation1().getTargetP();
+        assertNotEquals(0, frozenTargetP);
+        assertEquals(linearGenerationTargetP + frozenTargetP, bus.getGenerationTargetP(), 1e-12);
+
+        hvdc.updateAcEmulationStatus(LfHvdc.AcEmulationControl.AcEmulationStatus.LINEAR_MODE);
+        assertEquals(linearGenerationTargetP, bus.getGenerationTargetP(), 1e-12);
+    }
 }

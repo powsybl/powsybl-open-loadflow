@@ -220,9 +220,29 @@ public class LfHvdcImpl extends AbstractElement implements LfHvdc {
 
     @Override
     public void updateAcEmulationStatus(AcEmulationControl.AcEmulationStatus acEmulationStatus) {
+        double oldTargetP1 = converterStation1 != null ? converterStation1.getTargetP() : Double.NaN;
+        double oldTargetP2 = converterStation2 != null ? converterStation2.getTargetP() : Double.NaN;
         acEmulationControl.setAcEmulationStatus(acEmulationStatus);
+        // The target P of the converter stations depends on the status (it is zero in linear mode, whatever the value
+        // they hold): a change of status changes it even when the held value does not change, so the generation target
+        // P of their buses and the targets of the equation system have to be updated.
+        notifyTargetPChange(converterStation1, oldTargetP1);
+        notifyTargetPChange(converterStation2, oldTargetP2);
         for (LfNetworkListener listener : network.getListeners()) {
             listener.onHvdcAcEmulationStatusChange(this, acEmulationStatus);
+        }
+    }
+
+    private void notifyTargetPChange(LfVscConverterStation converterStation, double oldTargetP) {
+        if (converterStation == null || converterStation.getBus() == null) {
+            return;
+        }
+        double newTargetP = converterStation.getTargetP();
+        if (newTargetP != oldTargetP) {
+            converterStation.getBus().invalidateGenerationTargetP();
+            for (LfNetworkListener listener : network.getListeners()) {
+                listener.onGenerationActivePowerTargetChange(converterStation, oldTargetP, newTargetP);
+            }
         }
     }
 }
