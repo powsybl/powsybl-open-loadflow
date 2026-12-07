@@ -29,6 +29,8 @@ public record WlsParameters(int maxIterations, double tolerance, double maxStep,
 
     public static final double DEFAULT_MAX_STEP = 0.35;
 
+    public static final boolean DEFAULT_EXCLUDE_CURRENTS_ON_FIRST_ITERATION = true;
+
     public WlsParameters {
         if (maxIterations < 1) {
             throw new IllegalArgumentException("Maximum iteration count must be at least 1, was " + maxIterations);
@@ -46,6 +48,6 @@ public record WlsParameters(int maxIterations, double tolerance, double maxStep,
     }
 
     public WlsParameters(int maxIterations, double tolerance) {
-        this(maxIterations, tolerance, DEFAULT_MAX_STEP, true);
+        this(maxIterations, tolerance, DEFAULT_MAX_STEP, DEFAULT_EXCLUDE_CURRENTS_ON_FIRST_ITERATION);
     }
 }

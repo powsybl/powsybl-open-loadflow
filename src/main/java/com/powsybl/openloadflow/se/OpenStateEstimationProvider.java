@@ -10,6 +10,10 @@ package com.powsybl.openloadflow.se;
 import com.google.auto.service.AutoService;
 import com.google.common.base.Stopwatch;
 import com.powsybl.commons.PowsyblException;
+import com.powsybl.commons.config.ModuleConfig;
+import com.powsybl.commons.config.PlatformConfig;
+import com.powsybl.commons.extensions.Extension;
+import com.powsybl.commons.parameters.Parameter;
 import com.powsybl.commons.report.ReportNode;
 import com.powsybl.computation.ComputationManager;
 import com.powsybl.iidm.network.Network;
@@ -40,8 +44,11 @@ import com.powsybl.stateestimation.StateEstimationRunParameters;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -55,6 +62,9 @@ import java.util.concurrent.TimeUnit;
  * reported {@code UNOBSERVABLE}. Its observable islands are not estimated separately, so
  * {@link UnobservablePolicy#ESTIMATE_OBSERVABLE_ISLANDS} behaves as
  * {@link UnobservablePolicy#SKIP_COMPONENT}.</p>
+ *
+ * <p>The settings of the iteration are taken from the {@link OpenStateEstimationParameters}
+ * extension of the parameters. Without the extension, the default values apply.</p>
  *
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
  */
@@ -96,6 +106,48 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
         throw new UnsupportedOperationException("Bad data detection is not supported yet");
     }
 
+    @Override
+    public Optional<Class<? extends Extension<StateEstimationParameters>>> getSpecificParametersClass() {
+        return Optional.of(OpenStateEstimationParameters.class);
+    }
+
+    @Override
+    public Optional<Extension<StateEstimationParameters>> loadSpecificParameters(PlatformConfig config) {
+        return Optional.of(OpenStateEstimationParameters.load(config));
+    }
+
+    @Override
+    public Optional<Extension<StateEstimationParameters>> loadSpecificParameters(Map<String, String> properties) {
+        return Optional.of(OpenStateEstimationParameters.load(properties));
+    }
+
+    @Override
+    public Map<String, String> createMapFromSpecificParameters(Extension<StateEstimationParameters> extension) {
+        Map<String, String> properties = new LinkedHashMap<>();
+        ((OpenStateEstimationParameters) extension).toMap().forEach((name, value) -> properties.put(name, Objects.toString(value)));
+        return properties;
+    }
+
+    @Override
+    public void updateSpecificParameters(Extension<StateEstimationParameters> extension, Map<String, String> properties) {
+        ((OpenStateEstimationParameters) extension).update(properties);
+    }
+
+    @Override
+    public void updateSpecificParameters(Extension<StateEstimationParameters> extension, PlatformConfig config) {
+        ((OpenStateEstimationParameters) extension).update(config);
+    }
+
+    @Override
+    public List<Parameter> getRawSpecificParameters() {
+        return OpenStateEstimationParameters.SPECIFIC_PARAMETERS;
+    }
+
+    @Override
+    public Optional<ModuleConfig> getModuleConfig(PlatformConfig config) {
+        return config.getOptionalModuleConfig(OpenStateEstimationParameters.MODULE_SPECIFIC_PARAMETERS);
+    }
+
     /** Returns false when zero injections are requested as equality constraints, which {@link #estimate} does not support. */
     @Override
     public boolean checkParameters(StateEstimationRunParameters runParameters) {
@@ -128,6 +180,7 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
 
     private StateEstimationResult run(Network network, String variantId, StateEstimationParameters parameters,
                                       ReportNode reportNode) {
+        OpenStateEstimationParameters parametersExt = OpenStateEstimationParameters.get(parameters);
         MeasurementAggregationParameters aggregation = new MeasurementAggregationParameters()
                 .setBusInjectionPolicy(parameters.getBusInjectionPolicy())
                 .setDuplicateMeasurementPolicy(parameters.getDuplicateMeasurementPolicy())
@@ -146,7 +199,7 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
             List<LfMeasurement> measurements = new MeasurementAggregator(lfNetwork, aggregation).aggregate(network);
             WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, measurements, matrixFactory);
             estimator.init(voltageInitializer(parameters.getVoltageInitMode(), networkParameters));
-            ComponentResult component = results.add(lfNetwork, measurements, estimator.estimate());
+            ComponentResult component = results.add(lfNetwork, measurements, estimator.estimate(parametersExt.getWlsParameters()));
             if (component.getStatus() == ComponentResult.Status.UNOBSERVABLE
                     && parameters.getUnobservablePolicy() == UnobservablePolicy.THROW) {
                 throw new PowsyblException("Network " + lfNetwork + " is unobservable: " + component.getStatusText());

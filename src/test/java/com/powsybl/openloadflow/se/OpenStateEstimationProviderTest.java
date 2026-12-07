@@ -349,6 +349,17 @@ class OpenStateEstimationProviderTest {
     }
 
     @Test
+    void usesTheSolverSettingsOfItsParametersExtension() {
+        StateEstimationParameters parameters = new StateEstimationParameters();
+        OpenStateEstimationParameters.create(parameters).setMaxIterations(1);
+
+        ComponentResult component = runner.estimate(network, parameters).getComponentResults().get(0);
+
+        assertEquals(ComponentResult.Status.DID_NOT_CONVERGE, component.getStatus(), "one iteration from a flat start is not enough");
+        assertEquals(1, component.getIterationCount());
+    }
+
+    @Test
     void saysWhichParametersItRefuses() {
         StateEstimationParameters parameters = new StateEstimationParameters();
         StateEstimationRunParameters runParameters = new StateEstimationRunParameters().setParameters(parameters);

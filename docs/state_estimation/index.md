@@ -45,8 +45,29 @@ Only `estimate` is implemented. `analyseObservability` and `detectBadData` throw
 | `writeResultsToNetwork` | The result is written to the network by the method the API provides |
 
 `checkParameters` returns false for `EQUALITY_CONSTRAINT`, which is the only setting `estimate`
-refuses. The tolerance, the maximum number of iterations and the two safeguards of
-`WlsParameters` keep their default values, see [Limitations](#limitations).
+refuses.
+
+### Specific parameters
+
+The settings of the iteration are specific to this implementation. They are set with the
+`OpenStateEstimationParameters` extension of `StateEstimationParameters`:
+
+```java
+StateEstimationParameters parameters = new StateEstimationParameters();
+OpenStateEstimationParameters.create(parameters)
+        .setMaxIterations(50)
+        .setTolerance(1e-8);
+```
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `maxIterations` | 30 | The maximum number of iterations. When it is reached, the run ends `DID_NOT_CONVERGE` |
+| `tolerance` | 1e-6 | The iteration has converged when the largest change of a state variable in one iteration is below this value, in per unit or radians |
+| `maxStep` | 0.35 | The largest change that one iteration applies to a state variable, in per unit or radians. `Infinity` applies every step without scaling it down |
+| `excludeCurrentsOnFirstIteration` | `true` | Whether the first iteration ignores current magnitude measurements |
+
+[The solver](#the-solver) explains the last two parameters. The default values can be changed in
+the `open-state-estimation-default-parameters` module of the platform configuration.
 
 ### Results
 
@@ -169,9 +190,6 @@ requires a different reaction from the user:
 - A current magnitude measurement on a closed branch that carries no current at the estimated state.
   The derivative of the current magnitude is undefined there, as it is at a flat start, and the
   run ends `FAILED`.
-- Solver settings. The provider runs the solver with the default values of `WlsParameters`: the
-  tolerance, the maximum number of iterations and the two safeguards. They can be changed only by
-  using `WlsStateEstimator` directly, because the provider has no parameters extension yet.
 - Report nodes. The provider passes the `ReportNode` of the run parameters to the loading of the
   network. The measurement aggregation and the estimation do not write to it. Their messages are
   written to the log.
