@@ -69,6 +69,16 @@ OpenStateEstimationParameters.create(parameters)
 [The solver](#the-solver) explains the last two parameters. The default values can be changed in
 the `open-state-estimation-default-parameters` module of the platform configuration.
 
+### Reports
+
+The provider writes the following to the `ReportNode` of the run parameters, for each `LfNetwork`:
+
+- the number of measurements built from the IIDM measurements of the network, with the number of
+  IIDM measurements that were ignored for each reason, merged as duplicates or summed into bus
+  injections;
+- the status and the number of iterations of the estimation, and the reason when the status is
+  not `ESTIMATED`.
+
 ### Results
 
 | In the result | What it holds |
@@ -190,9 +200,6 @@ requires a different reaction from the user:
 - A current magnitude measurement on a closed branch that carries no current at the estimated state.
   The derivative of the current magnitude is undefined there, as it is at a flat start, and the
   run ends `FAILED`.
-- Report nodes. The provider passes the `ReportNode` of the run parameters to the loading of the
-  network. The measurement aggregation and the estimation do not write to it. Their messages are
-  written to the log.
 
 ## What the estimate comes with
 

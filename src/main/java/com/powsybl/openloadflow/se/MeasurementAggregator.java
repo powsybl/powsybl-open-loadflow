@@ -8,6 +8,7 @@
 package com.powsybl.openloadflow.se;
 
 import com.powsybl.commons.PowsyblException;
+import com.powsybl.commons.report.ReportNode;
 import com.powsybl.iidm.network.AcDcConverter;
 import com.powsybl.iidm.network.BoundaryLine;
 import com.powsybl.iidm.network.Branch;
@@ -33,6 +34,7 @@ import com.powsybl.openloadflow.network.LfNetwork;
 import com.powsybl.openloadflow.network.impl.LfLegBranch;
 import com.powsybl.openloadflow.network.impl.LfStarBus;
 import com.powsybl.openloadflow.network.impl.Networks;
+import com.powsybl.openloadflow.se.util.StateEstimationReports;
 import com.powsybl.openloadflow.util.PerUnit;
 import com.powsybl.stateestimation.StateEstimationParameters.BusInjectionPolicy;
 import com.powsybl.stateestimation.StateEstimationParameters.ZeroInjectionMode;
@@ -135,6 +137,7 @@ public class MeasurementAggregator {
         aggregated.addAll(zeroInjectionLfMeasurements(network));
         List<LfMeasurement> resolved = resolveDuplicates(aggregated);
         logSummary(iidmMeasurementCount, resolved.size(), aggregated.size() - resolved.size());
+        reportSummary(iidmMeasurementCount, resolved.size(), aggregated.size() - resolved.size());
         return resolved;
     }
 
@@ -559,6 +562,28 @@ public class MeasurementAggregator {
         }
         LOGGER.info("Network {}: aggregated {} measurements from {} IIDM measurements{}",
                 lfNetwork, produced, iidmMeasurementCount, detail);
+    }
+
+    /**
+     * Writes the summary to the report node of the network. Measurements outside this network
+     * are left out, because they belong to another network of the same estimation.
+     */
+    private void reportSummary(int iidmMeasurementCount, int produced, int merged) {
+        ReportNode reportNode = StateEstimationReports.reportMeasurementAggregation(lfNetwork.getReportNode(), produced, iidmMeasurementCount);
+        skipped.forEach((reason, count) -> {
+            if (reason != Skipped.OUTSIDE_NETWORK) {
+                StateEstimationReports.reportIgnoredMeasurements(reportNode, count, reason.toString());
+            }
+        });
+        if (merged > 0) {
+            StateEstimationReports.reportMergedMeasurements(reportNode, merged);
+        }
+        if (summedIntoInjections > 0) {
+            StateEstimationReports.reportMeasurementsSummedIntoBusInjections(reportNode, summedIntoInjections);
+        }
+        if (zeroInjectionsAdded > 0) {
+            StateEstimationReports.reportZeroInjections(reportNode, zeroInjectionsAdded);
+        }
     }
 
     /**

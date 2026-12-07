@@ -8,6 +8,8 @@
 package com.powsybl.openloadflow.se;
 
 import com.powsybl.commons.PowsyblException;
+import com.powsybl.commons.report.ReportNode;
+import com.powsybl.commons.test.PowsyblTestReportResourceBundle;
 import com.powsybl.ieeecdf.converter.IeeeCdfNetworkFactory;
 import com.powsybl.iidm.network.BoundaryLine;
 import com.powsybl.iidm.network.Branch;
@@ -23,6 +25,7 @@ import com.powsybl.iidm.network.test.BoundaryLineNetworkFactory;
 import com.powsybl.loadflow.LoadFlowParameters;
 import com.powsybl.math.matrix.DenseMatrixFactory;
 import com.powsybl.openloadflow.OpenLoadFlowParameters;
+import com.powsybl.openloadflow.test.LoadFlowAssert;
 import com.powsybl.openloadflow.test.networks.AcDcNetworkFactory;
 import com.powsybl.openloadflow.test.networks.HvdcNetworkFactory;
 import com.powsybl.openloadflow.test.networks.T3wtFactory;
@@ -38,6 +41,7 @@ import com.powsybl.stateestimation.StateEstimationRunParameters;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletionException;
@@ -357,6 +361,68 @@ class OpenStateEstimationProviderTest {
 
         assertEquals(ComponentResult.Status.DID_NOT_CONVERGE, component.getStatus(), "one iteration from a flat start is not enough");
         assertEquals(1, component.getIterationCount());
+    }
+
+    @Test
+    void writesTheAggregationSummaryAndTheOutcomeToTheReportNode() throws IOException {
+        measurement(network, "B2-L", "B2-L_P").setValid(false);
+        ReportNode reportNode = ReportNode.newRootReportNode()
+                .withResourceBundles(StateEstimationReportResourceBundle.BASE_NAME, PowsyblTestReportResourceBundle.TEST_BASE_NAME)
+                .withMessageTemplate("testReport")
+                .build();
+        StateEstimationRunParameters runParameters = new StateEstimationRunParameters().setReportNode(reportNode);
+
+        runner.estimate(network, network.getVariantManager().getWorkingVariantId(), runParameters);
+
+        LoadFlowAssert.assertReportEqualsString("""
+                + Test Report
+                   + State estimation on network 'ieee14cdf'
+                      + Network CC0 SC0
+                         + Network info
+                            Network has 14 buses and 20 branches
+                            Network balance: active generation=272.4 MW, active load=259 MW, reactive generation=0 MVar, reactive load=73.5 MVar
+                            Angle reference bus: VL1_0
+                            Slack bus: VL1_0
+                         + 121 measurement(s) built from 171 IIDM measurement(s)
+                            1 IIDM measurement(s) ignored: flagged invalid
+                            2 IIDM measurement(s) ignored: carried in the network admittance
+                            1 IIDM measurement(s) ignored: at a bus where not every device is metered
+                            43 measurement(s) merged as duplicates
+                            5 IIDM measurement(s) summed with another one into a bus injection
+                            2 zero injection pseudo-measurement(s) added
+                         Voltage initialization with method Uniform Values
+                         State estimation completed successfully (status=ESTIMATED, iterationCount=4)
+                """, reportNode);
+    }
+
+    @Test
+    void writesTheReasonOfAnEstimationWithoutResultToTheReportNode() throws IOException {
+        Network withoutMeasurements = IeeeCdfNetworkFactory.create14();
+        ReportNode reportNode = ReportNode.newRootReportNode()
+                .withResourceBundles(StateEstimationReportResourceBundle.BASE_NAME, PowsyblTestReportResourceBundle.TEST_BASE_NAME)
+                .withMessageTemplate("testReport")
+                .build();
+        StateEstimationRunParameters runParameters = new StateEstimationRunParameters()
+                .setParameters(new StateEstimationParameters().setUnobservablePolicy(UnobservablePolicy.SKIP_COMPONENT))
+                .setReportNode(reportNode);
+
+        runner.estimate(withoutMeasurements, withoutMeasurements.getVariantManager().getWorkingVariantId(), runParameters);
+
+        LoadFlowAssert.assertReportEqualsString("""
+                + Test Report
+                   + State estimation on network 'ieee14cdf'
+                      + Network CC0 SC0
+                         + Network info
+                            Network has 14 buses and 20 branches
+                            Network balance: active generation=272.4 MW, active load=259 MW, reactive generation=0 MVar, reactive load=73.5 MVar
+                            Angle reference bus: VL1_0
+                            Slack bus: VL1_0
+                         + 2 measurement(s) built from 0 IIDM measurement(s)
+                            2 zero injection pseudo-measurement(s) added
+                         Voltage initialization with method Uniform Values
+                         + State estimation completed with error (status=UNOBSERVABLE, iterationCount=0)
+                            No measurement ties the voltage angle at bus VL4_0 to an angle reference bus, so it is determined only up to an arbitrary shift
+                """, reportNode);
     }
 
     @Test

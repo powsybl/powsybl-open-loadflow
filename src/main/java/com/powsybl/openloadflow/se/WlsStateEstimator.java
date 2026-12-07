@@ -8,7 +8,6 @@
 package com.powsybl.openloadflow.se;
 
 import com.powsybl.commons.PowsyblException;
-import com.powsybl.commons.report.ReportNode;
 import com.powsybl.math.matrix.Matrix;
 import com.powsybl.math.matrix.MatrixException;
 import com.powsybl.math.matrix.MatrixFactory;
@@ -144,7 +143,7 @@ public class WlsStateEstimator {
      */
     public void init(VoltageInitializer initializer) {
         Objects.requireNonNull(initializer);
-        initializer.prepare(network, ReportNode.NO_OP);
+        initializer.prepare(network, network.getReportNode());
         AcStateVectorUtil.initStateVector(network, equationSystem, initializer);
     }
 

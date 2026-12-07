@@ -29,6 +29,7 @@ import com.powsybl.openloadflow.network.impl.Networks;
 import com.powsybl.openloadflow.network.util.PreviousValueVoltageInitializer;
 import com.powsybl.openloadflow.network.util.UniformValueVoltageInitializer;
 import com.powsybl.openloadflow.network.util.VoltageInitializer;
+import com.powsybl.openloadflow.se.util.StateEstimationReports;
 import com.powsybl.openloadflow.util.Markers;
 import com.powsybl.openloadflow.util.PowsyblOpenLoadFlowVersion;
 import com.powsybl.openloadflow.util.ProviderConstants;
@@ -162,7 +163,7 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
         Objects.requireNonNull(runParameters);
         ComputationManager computationManager = runParameters.getComputationManager();
         StateEstimationParameters parameters = runParameters.getStateEstimationParameters();
-        ReportNode reportNode = runParameters.getReportNode();
+        ReportNode reportNode = StateEstimationReports.createStateEstimationReporter(runParameters.getReportNode(), network.getId());
 
         return CompletableFuture.supplyAsync(() -> {
             network.getVariantManager().setWorkingVariant(workingVariantId);
@@ -199,13 +200,24 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
             List<LfMeasurement> measurements = new MeasurementAggregator(lfNetwork, aggregation).aggregate(network);
             WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, measurements, matrixFactory);
             estimator.init(voltageInitializer(parameters.getVoltageInitMode(), networkParameters));
-            ComponentResult component = results.add(lfNetwork, measurements, estimator.estimate(parametersExt.getWlsParameters()));
+            WlsResult result = estimator.estimate(parametersExt.getWlsParameters());
+            reportCompletion(lfNetwork.getReportNode(), result);
+            ComponentResult component = results.add(lfNetwork, measurements, result);
             if (component.getStatus() == ComponentResult.Status.UNOBSERVABLE
                     && parameters.getUnobservablePolicy() == UnobservablePolicy.THROW) {
                 throw new PowsyblException("Network " + lfNetwork + " is unobservable: " + component.getStatusText());
             }
         }
         return results.build(variantId);
+    }
+
+    private static void reportCompletion(ReportNode reportNode, WlsResult result) {
+        String status = result.getStatus().name();
+        if (result.getStatus() == ComponentResult.Status.ESTIMATED) {
+            StateEstimationReports.reportStateEstimationCompleteWithSuccess(reportNode, status, result.getIterationCount());
+        } else {
+            StateEstimationReports.reportStateEstimationCompleteWithError(reportNode, status, result.getIterationCount(), result.getStatusText());
+        }
     }
 
     private static LoadFlowParameters.ComponentMode componentMode(StateEstimationParameters.ComponentMode componentMode) {
