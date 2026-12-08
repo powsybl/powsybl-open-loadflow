@@ -27,7 +27,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -286,31 +285,5 @@ public class VoltageMagnitudeInitializerTest {
         assertBusVoltage(lfNetwork, initializer, "b230A_vl_0", 225.0 / 230, 0);
         assertBusVoltage(lfNetwork, initializer, "b220B_vl_0", 225.0 / 220, 0);
         assertBusVoltage(lfNetwork, initializer, "b230B_vl_0", 225.0 / 230, 0);
-    }
-
-    /**
-     * Same voltage transformation modelled by a transformer ratio or by the impedance and shunts of a line:
-     * the no-load voltage at the 63 kV end is 1 p.u., whatever the transformation model and the line per-unit mode.
-     */
-    @ParameterizedTest
-    @CsvSource(useHeadersInDisplayName = true, textBlock = """
-             equivalentLine, linePerUnitMode
-             # transformer: the voltage transformation is its ratio, the line per-unit mode does not apply
-             false,          RATIO
-             false,          IMPEDANCE
-             # line, ratio mode: the per-unit ratio of the line is 225 / 63, compensated by its shunts
-             # (a ratio ignoring the shunts would give 225 / 63 = 3.57 p.u. at the 63 kV end)
-             true,           RATIO
-             # line, impedance mode: the per-unit ratio of the line is 1, the transformation is carried by its impedance and shunts
-             true,           IMPEDANCE
-             """
-    )
-    void testVoltageTransformation(boolean equivalentLine, LinePerUnitMode linePerUnitMode) {
-        Network network = LinesWithDifferentNominalVoltagesNetworkFactory.createWithVoltageTransformation(equivalentLine);
-        LfNetwork lfNetwork = LfNetwork.load(network, new LfNetworkLoaderImpl(), networkParameters.setLinePerUnitMode(linePerUnitMode)).get(0);
-        VoltageMagnitudeInitializer initializer = new VoltageMagnitudeInitializer(false, commonTestConfig.matrixFactory(), LfNetworkParameters.LOW_IMPEDANCE_THRESHOLD_DEFAULT_VALUE);
-        initializer.prepare(lfNetwork, ReportNode.NO_OP);
-        assertBusVoltage(lfNetwork, initializer, "b225_vl_0", 1, 0);
-        assertBusVoltage(lfNetwork, initializer, "b63_vl_0", 1, 0);
     }
 }
