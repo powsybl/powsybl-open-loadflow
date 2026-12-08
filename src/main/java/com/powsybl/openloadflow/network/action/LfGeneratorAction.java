@@ -50,7 +50,14 @@ public class LfGeneratorAction extends AbstractLfAction<GeneratorAction> {
     }
 
     public double getNewTargetP() {
-        return generatorChange.isRelative() ? generator.getTargetP() + generatorChange.change() : generatorChange.change();
+        return getNewTargetP(generator.getTargetP());
+    }
+
+    /**
+     * The target P the action gives to a generator which has the given one.
+     */
+    public double getNewTargetP(double targetP) {
+        return generatorChange.isRelative() ? targetP + generatorChange.change() : generatorChange.change();
     }
 
     @Override

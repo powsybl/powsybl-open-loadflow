@@ -25,6 +25,7 @@ import com.powsybl.openloadflow.dc.DcLoadFlowParameters;
 import com.powsybl.openloadflow.dc.equations.DcEquationSystemCreationParameters;
 import com.powsybl.openloadflow.dc.equations.DcEquationType;
 import com.powsybl.openloadflow.dc.equations.DcVariableType;
+import com.powsybl.openloadflow.equations.Equation;
 import com.powsybl.openloadflow.dc.fastdc.ComputedContingencyElement;
 import com.powsybl.openloadflow.dc.fastdc.ComputedElement;
 import com.powsybl.openloadflow.dc.fastdc.ComputedHvdcAcEmulationElement;
@@ -103,16 +104,28 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
      * ones of the base network: the slack distribution and the target vector are the same for all the contingencies
      * and operator strategies which share them, whatever their disabled branches and their phase shifts.
      *
-     * @param targetVector the target vector, with the phase shifts of the network
-     * @param states       the solution of the DC system for this target vector
      */
-    private record ReferenceFlowStates(double[] targetVector, double[] states) {
+    private static final class ReferenceFlowStates {
+
+        // the target vector, with the phase shifts of the network
+        private final double[] targetVector;
+
+        // the solution of the DC system for this target vector
+        private final double[] states;
+
+        // the solution of the DC system for the distribution of 1 per unit of slack, computed when needed
+        private double[] slackDistributionStates;
+
+        private ReferenceFlowStates(double[] targetVector, double[] states) {
+            this.targetVector = targetVector;
+            this.states = states;
+        }
     }
 
     private record ReferenceFlowStatesKey(Set<LfBus> disabledBuses, Set<LfHvdc> lostHvdcs) {
     }
 
-    private static final int REFERENCE_FLOW_STATES_CACHE_SIZE = 64;
+    private static final int REFERENCE_FLOW_STATES_CACHE_SIZE = 128;
 
     /**
      * To compare, in tests, with the flow states computed by a load flow for each state.
@@ -127,12 +140,12 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
         }
     };
 
-    // states for a phase shift of 1 radian, by column of the target vector
-    private final Map<Integer, double[]> unitPhaseShiftStates = new HashMap<>();
+    // states for a target of 1 (radian for a phase shift, per unit for an injection), by column of the target vector
+    private final Map<Integer, double[]> unitTargetStates = new HashMap<>();
 
     private void resetFlowStatesCaches() {
         referenceFlowStatesCache.clear();
-        unitPhaseShiftStates.clear();
+        unitTargetStates.clear();
     }
 
     /**
@@ -145,16 +158,16 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
     private DenseMatrix calculateFlowStates(DcLoadFlowContext loadFlowContext, List<ParticipatingElement> participatingElements,
                                             DisabledNetwork disabledNetwork, List<LfAction> actions, ReportNode reportNode,
                                             boolean baseInjections) {
-        boolean hasInjectionActions = actions.stream().anyMatch(action -> action instanceof LfGeneratorAction || action instanceof LfLoadAction || action instanceof LfHvdcAction);
-        if (!flowStatesSuperposition || !baseInjections || hasInjectionActions) {
+        if (!flowStatesSuperposition || !baseInjections || !isSlackDistributionLinear(loadFlowContext.getParameters(), actions)) {
             double[] targetVector = computeTargetVector(loadFlowContext, participatingElements, disabledNetwork, actions);
             WoodburyEngine.getPhaseShiftTargets(loadFlowContext, disabledNetwork, actions).forEach((column, a1) -> targetVector[column] = a1);
             WoodburyEngine.solveDc(targetVector, loadFlowContext, reportNode);
             return new DenseMatrix(targetVector.length, 1, targetVector);
         }
 
-        // the load flow is linear and the phase shifts do not change the balance: the states are the reference ones,
-        // plus the states of each phase shift change
+        // the load flow is linear, the phase shifts do not change the balance, and the slack is distributed on the loads
+        // in proportion to the generation changes: the states are the reference ones, plus the states of each phase
+        // shift change and of each generation change
         ReferenceFlowStatesKey key = new ReferenceFlowStatesKey(disabledNetwork.getBuses(), disabledNetwork.getHvdcs());
         ReferenceFlowStates reference = referenceFlowStatesCache.get(key);
         if (reference == null) {
@@ -165,23 +178,112 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
             reference = new ReferenceFlowStates(targetVector, states);
             referenceFlowStatesCache.put(new ReferenceFlowStatesKey(Set.copyOf(disabledNetwork.getBuses()), Set.copyOf(disabledNetwork.getHvdcs())), reference);
         }
-        double[] dx = reference.states().clone();
+        double[] dx = reference.states.clone();
         for (Map.Entry<Integer, Double> phaseShiftTarget : WoodburyEngine.getPhaseShiftTargets(loadFlowContext, disabledNetwork, actions).entrySet()) {
             int column = phaseShiftTarget.getKey();
-            double phaseShiftChange = phaseShiftTarget.getValue() - reference.targetVector()[column];
-            if (phaseShiftChange != 0) {
-                double[] unitStates = unitPhaseShiftStates.computeIfAbsent(column, c -> {
-                    double[] unitTargetVector = new double[dx.length];
-                    unitTargetVector[c] = 1;
-                    WoodburyEngine.solveDc(unitTargetVector, loadFlowContext, reportNode);
-                    return unitTargetVector;
-                });
-                for (int row = 0; row < dx.length; row++) {
-                    dx[row] += phaseShiftChange * unitStates[row];
-                }
+            addStates(dx, phaseShiftTarget.getValue() - reference.targetVector[column], getUnitTargetStates(loadFlowContext, column, reportNode));
+        }
+        double generationChange = 0;
+        for (Map.Entry<LfGenerator, Double> e : getGenerationChanges(actions).entrySet()) {
+            LfBus bus = e.getKey().getBus();
+            if (bus.isDisabled() || disabledNetwork.getBuses().contains(bus)) {
+                continue;
+            }
+            generationChange += e.getValue();
+            Optional<Equation<DcVariableType, DcEquationType>> equation = loadFlowContext.getEquationSystem().getEquation(bus.getNum(), DcEquationType.BUS_TARGET_P)
+                    .filter(Equation::isActive);
+            if (equation.isPresent()) {
+                addStates(dx, e.getValue(), getUnitTargetStates(loadFlowContext, equation.get().getColumn(), reportNode));
             }
         }
+        if (generationChange != 0 && loadFlowContext.getParameters().isDistributedSlack()) {
+            if (reference.slackDistributionStates == null) {
+                reference.slackDistributionStates = computeSlackDistributionStates(loadFlowContext, participatingElements, disabledNetwork, reportNode);
+            }
+            // the loads increase as much as the generation
+            addStates(dx, -generationChange, reference.slackDistributionStates);
+        }
         return new DenseMatrix(dx.length, 1, dx);
+    }
+
+    /**
+     * True if the target vector is linear with the changes of the actions: phase shifts never change the balance, and a
+     * generation change is distributed on the loads in proportion to it, the participation of the loads not depending on
+     * the generation. It is not the case when the slack is distributed on the generators (limits, participation
+     * depending on the generation), nor for load and HVDC actions.
+     */
+    private static boolean isSlackDistributionLinear(DcLoadFlowParameters parameters, List<LfAction> actions) {
+        boolean hasGeneratorActions = false;
+        for (LfAction action : actions) {
+            if (action instanceof LfLoadAction || action instanceof LfHvdcAction) {
+                return false;
+            }
+            hasGeneratorActions |= action instanceof LfGeneratorAction;
+        }
+        return !hasGeneratorActions
+                || !parameters.isDistributedSlack()
+                || parameters.getBalanceType() == LoadFlowParameters.BalanceType.PROPORTIONAL_TO_LOAD;
+    }
+
+    /**
+     * The change of target P of each generator, once the generator actions are applied one after the other.
+     */
+    private static Map<LfGenerator, Double> getGenerationChanges(List<LfAction> actions) {
+        Map<LfGenerator, Double> newTargetPs = new LinkedHashMap<>();
+        for (LfAction action : actions) {
+            if (action instanceof LfGeneratorAction generatorAction && generatorAction.isValid() && !generatorAction.getGenerator().isDisabled()) {
+                LfGenerator generator = generatorAction.getGenerator();
+                newTargetPs.put(generator, generatorAction.getNewTargetP(newTargetPs.getOrDefault(generator, generator.getTargetP())));
+            }
+        }
+        newTargetPs.replaceAll((generator, newTargetP) -> newTargetP - generator.getTargetP());
+        return newTargetPs;
+    }
+
+    private double[] getUnitTargetStates(DcLoadFlowContext loadFlowContext, int column, ReportNode reportNode) {
+        return unitTargetStates.computeIfAbsent(column, c -> {
+            double[] unitTargetVector = new double[loadFlowContext.getEquationSystem().getIndex().getColumnCount()];
+            unitTargetVector[c] = 1;
+            WoodburyEngine.solveDc(unitTargetVector, loadFlowContext, reportNode);
+            return unitTargetVector;
+        });
+    }
+
+    /**
+     * The states for 1 per unit of slack distributed on the participating loads which are not disabled.
+     */
+    private static double[] computeSlackDistributionStates(DcLoadFlowContext loadFlowContext, List<ParticipatingElement> participatingElements,
+                                                           DisabledNetwork disabledNetwork, ReportNode reportNode) {
+        double[] targetVector = new double[loadFlowContext.getEquationSystem().getIndex().getColumnCount()];
+        double participationSum = 0;
+        for (ParticipatingElement participatingElement : participatingElements) {
+            LfBus bus = participatingElement.getLfBus();
+            if (!(participatingElement.getElement() instanceof LfLoad load) || bus.isDisabled() || disabledNetwork.getBuses().contains(bus)) {
+                continue;
+            }
+            // as in the target P of the bus, the load is weighted by the constant term of its load model
+            double participation = participatingElement.getFactor()
+                    * load.getLoadModel().flatMap(loadModel -> loadModel.getExpTermP(0).map(LfLoadModel.ExpTerm::c)).orElse(1d);
+            participationSum += participation;
+            loadFlowContext.getEquationSystem().getEquation(bus.getNum(), DcEquationType.BUS_TARGET_P)
+                    .filter(Equation::isActive)
+                    .ifPresent(equation -> targetVector[equation.getColumn()] += participation);
+        }
+        if (participationSum != 0) {
+            for (int column = 0; column < targetVector.length; column++) {
+                targetVector[column] /= participationSum;
+            }
+            WoodburyEngine.solveDc(targetVector, loadFlowContext, reportNode);
+        }
+        return targetVector;
+    }
+
+    private static void addStates(double[] states, double coefficient, double[] unitStates) {
+        if (coefficient != 0) {
+            for (int row = 0; row < states.length; row++) {
+                states[row] += coefficient * unitStates[row];
+            }
+        }
     }
 
     /**

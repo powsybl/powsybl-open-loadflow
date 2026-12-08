@@ -29,6 +29,8 @@ import com.powsybl.openloadflow.network.NodeBreakerNetworkFactory;
 import com.powsybl.openloadflow.util.LoadFlowAssert;
 import com.powsybl.sensitivity.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -817,16 +819,20 @@ class DcSensitivityAnalysisActionsTest extends AbstractSensitivityAnalysisTest {
     }
 
     /**
-     * The flow states of the contingencies and operator strategies which only change phase shifts are obtained from
-     * reference states plus the states of each phase shift change: same results as with a load flow for each state.
+     * The flow states of the contingencies and operator strategies which only change phase shifts, and generations
+     * when the slack is distributed on loads, are obtained from reference states plus the states of each change: same
+     * results as with a load flow for each state.
      */
-    @Test
-    void testFlowStatesSuperposition() {
+    @ParameterizedTest
+    @EnumSource(value = LoadFlowParameters.BalanceType.class, names = {"PROPORTIONAL_TO_LOAD", "PROPORTIONAL_TO_GENERATION_P_MAX"})
+    void testFlowStatesSuperposition(LoadFlowParameters.BalanceType balanceType) {
         Network network = MetrixTutorialSixBusesFactory.create();
         runDcLf(network);
 
         SensitivityAnalysisParameters sensiParameters = createParameters(true)
                 .setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.CONTINGENCIES_AND_OPERATOR_STRATEGIES);
+        sensiParameters.getLoadFlowParameters().setBalanceType(balanceType);
+        String otherGeneratorId = network.getGeneratorStream().map(Identifiable::getId).filter(id -> !id.equals("SO_G1")).findFirst().orElseThrow();
 
         // all the branches, among which the phase shifter itself
         List<Contingency> contingencies = network.getBranchStream()
@@ -837,8 +843,14 @@ class DcSensitivityAnalysisActionsTest extends AbstractSensitivityAnalysisTest {
                 network.getBranchStream().toList());
         List<Action> actions = List.of(new PhaseTapChangerTapPositionAction("pstTap1", "NE_NO_1", false, 1),
                 new PhaseTapChangerTapPositionAction("pstTap30", "NE_NO_1", false, 30),
-                new TerminalsConnectionAction("openLine", "S_SO_2", true));
+                new TerminalsConnectionAction("openLine", "S_SO_2", true),
+                new GeneratorActionBuilder().withId("generation300").withGeneratorId("SO_G1").withActivePowerRelativeValue(false).withActivePowerValue(300).build(),
+                new GeneratorActionBuilder().withId("generationPlus50").withGeneratorId("SO_G1").withActivePowerRelativeValue(true).withActivePowerValue(50).build(),
+                new GeneratorActionBuilder().withId("otherGenerationMinus80").withGeneratorId(otherGeneratorId).withActivePowerRelativeValue(true).withActivePowerValue(-80).build());
         List<OperatorStrategy> operatorStrategies = List.of(
+                new OperatorStrategy("strategyGeneration", ContingencyContext.all(), new TrueCondition(), List.of("generation300")),
+                new OperatorStrategy("strategyGenerations", ContingencyContext.all(), new TrueCondition(), List.of("generation300", "generationPlus50", "otherGenerationMinus80")),
+                new OperatorStrategy("strategyGenerationsTap30AndOpenLine", ContingencyContext.all(), new TrueCondition(), List.of("generationPlus50", "otherGenerationMinus80", "pstTap30", "openLine")),
                 new OperatorStrategy("strategyTap1", ContingencyContext.all(), new TrueCondition(), List.of("pstTap1")),
                 new OperatorStrategy("strategyTap30", ContingencyContext.all(), new TrueCondition(), List.of("pstTap30")),
                 new OperatorStrategy("strategyTap30AndOpenLine", ContingencyContext.all(), new TrueCondition(), List.of("pstTap30", "openLine")),
@@ -867,6 +879,7 @@ class DcSensitivityAnalysisActionsTest extends AbstractSensitivityAnalysisTest {
         assertTrue(states.contains(new SensitivityState("NE_NO_1", "strategyTap30")));
         int comparedFlows = 0;
         boolean phaseShiftChangesFlows = false;
+        boolean generationChangesFlows = false;
         for (SensitivityState state : states) {
             assertSame(expectedResult.getStateStatus(state), result.getStateStatus(state), state.toString());
             if (expectedResult.getStateStatus(state) != SensitivityAnalysisResult.Status.SUCCESS) {
@@ -886,10 +899,15 @@ class DcSensitivityAnalysisActionsTest extends AbstractSensitivityAnalysisTest {
                     double flowWithoutStrategy = result.getFunctionReferenceValue(new SensitivityState(state.contingencyId(), null), branch.getId(), SensitivityFunctionType.BRANCH_ACTIVE_POWER_1);
                     phaseShiftChangesFlows |= Math.abs(flow - flowWithoutStrategy) > 1;
                 }
+                if ("strategyGenerations".equals(state.operatorStrategyId()) && !Double.isNaN(flow)) {
+                    double flowWithoutStrategy = result.getFunctionReferenceValue(new SensitivityState(state.contingencyId(), null), branch.getId(), SensitivityFunctionType.BRANCH_ACTIVE_POWER_1);
+                    generationChangesFlows |= Math.abs(flow - flowWithoutStrategy) > 1;
+                }
             }
         }
         assertTrue(comparedFlows > 300);
         assertTrue(phaseShiftChangesFlows);
+        assertTrue(generationChangesFlows);
     }
 
     @Test
