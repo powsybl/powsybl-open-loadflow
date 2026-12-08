@@ -13,6 +13,7 @@ import com.powsybl.contingency.Contingency;
 import com.powsybl.contingency.ContingencyContext;
 import com.powsybl.contingency.strategy.OperatorStrategy;
 import com.powsybl.contingency.strategy.condition.TrueCondition;
+import com.powsybl.iidm.network.Branch;
 import com.powsybl.iidm.network.Identifiable;
 import com.powsybl.iidm.network.Network;
 import com.powsybl.iidm.network.VariantManagerConstants;
@@ -29,6 +30,7 @@ import com.powsybl.openloadflow.util.LoadFlowAssert;
 import com.powsybl.sensitivity.*;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -814,6 +816,82 @@ class DcSensitivityAnalysisActionsTest extends AbstractSensitivityAnalysisTest {
         }
     }
 
+    /**
+     * The flow states of the contingencies and operator strategies which only change phase shifts are obtained from
+     * reference states plus the states of each phase shift change: same results as with a load flow for each state.
+     */
+    @Test
+    void testFlowStatesSuperposition() {
+        Network network = MetrixTutorialSixBusesFactory.create();
+        runDcLf(network);
+
+        SensitivityAnalysisParameters sensiParameters = createParameters(true)
+                .setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.CONTINGENCIES_AND_OPERATOR_STRATEGIES);
+
+        // all the branches, among which the phase shifter itself
+        List<Contingency> contingencies = network.getBranchStream()
+                .map(branch -> new Contingency(branch.getId(), new BranchContingency(branch.getId())))
+                .toList();
+        List<SensitivityFactor> factors = createFactorMatrix(
+                List.of(network.getGenerator("SO_G1")),
+                network.getBranchStream().toList());
+        List<Action> actions = List.of(new PhaseTapChangerTapPositionAction("pstTap1", "NE_NO_1", false, 1),
+                new PhaseTapChangerTapPositionAction("pstTap30", "NE_NO_1", false, 30),
+                new TerminalsConnectionAction("openLine", "S_SO_2", true));
+        List<OperatorStrategy> operatorStrategies = List.of(
+                new OperatorStrategy("strategyTap1", ContingencyContext.all(), new TrueCondition(), List.of("pstTap1")),
+                new OperatorStrategy("strategyTap30", ContingencyContext.all(), new TrueCondition(), List.of("pstTap30")),
+                new OperatorStrategy("strategyTap30AndOpenLine", ContingencyContext.all(), new TrueCondition(), List.of("pstTap30", "openLine")),
+                new OperatorStrategy("strategyOpenLine", ContingencyContext.all(), new TrueCondition(), List.of("openLine")));
+
+        SensitivityAnalysisResult result = sensiRunner.run(network, factors, new SensitivityAnalysisRunParameters()
+                .setContingencies(contingencies)
+                .setParameters(sensiParameters)
+                .setOperatorStrategies(operatorStrategies)
+                .setActions(actions));
+        SensitivityAnalysisResult expectedResult;
+        DcSensitivityAnalysis.flowStatesSuperposition = false;
+        try {
+            expectedResult = sensiRunner.run(network, factors, new SensitivityAnalysisRunParameters()
+                    .setContingencies(contingencies)
+                    .setParameters(sensiParameters)
+                    .setOperatorStrategies(operatorStrategies)
+                    .setActions(actions));
+        } finally {
+            DcSensitivityAnalysis.flowStatesSuperposition = true;
+        }
+
+        List<SensitivityState> states = expectedResult.getStateStatuses().stream().map(SensitivityAnalysisResult.SensitivityStateStatus::getState).toList();
+        assertEquals(states, result.getStateStatuses().stream().map(SensitivityAnalysisResult.SensitivityStateStatus::getState).toList());
+        assertTrue(states.contains(new SensitivityState("S_SO_1", "strategyTap30AndOpenLine")));
+        assertTrue(states.contains(new SensitivityState("NE_NO_1", "strategyTap30")));
+        int comparedFlows = 0;
+        boolean phaseShiftChangesFlows = false;
+        for (SensitivityState state : states) {
+            assertSame(expectedResult.getStateStatus(state), result.getStateStatus(state), state.toString());
+            if (expectedResult.getStateStatus(state) != SensitivityAnalysisResult.Status.SUCCESS) {
+                continue;
+            }
+            for (Branch<?> branch : network.getBranches()) {
+                double expectedFlow = expectedResult.getFunctionReferenceValue(state, branch.getId(), SensitivityFunctionType.BRANCH_ACTIVE_POWER_1);
+                double flow = result.getFunctionReferenceValue(state, branch.getId(), SensitivityFunctionType.BRANCH_ACTIVE_POWER_1);
+                assertEquals(expectedFlow, flow, 1e-9, state + " " + branch.getId());
+                double expectedSensi = expectedResult.getSensitivityValue(state, "SO_G1", branch.getId(),
+                        SensitivityFunctionType.BRANCH_ACTIVE_POWER_1, SensitivityVariableType.INJECTION_ACTIVE_POWER);
+                double sensi = result.getSensitivityValue(state, "SO_G1", branch.getId(),
+                        SensitivityFunctionType.BRANCH_ACTIVE_POWER_1, SensitivityVariableType.INJECTION_ACTIVE_POWER);
+                assertEquals(expectedSensi, sensi, 1e-9, state + " " + branch.getId());
+                comparedFlows++;
+                if ("strategyTap30".equals(state.operatorStrategyId()) && !Double.isNaN(flow)) {
+                    double flowWithoutStrategy = result.getFunctionReferenceValue(new SensitivityState(state.contingencyId(), null), branch.getId(), SensitivityFunctionType.BRANCH_ACTIVE_POWER_1);
+                    phaseShiftChangesFlows |= Math.abs(flow - flowWithoutStrategy) > 1;
+                }
+            }
+        }
+        assertTrue(comparedFlows > 300);
+        assertTrue(phaseShiftChangesFlows);
+    }
+
     @Test
     void testNegativeTapPhaseTapChangerPositionOperatorStrategy() {
         // OLF bug: PiModelArray.getModel(int) receives the raw tap position (e.g. -5) and uses it
@@ -1219,7 +1297,7 @@ class DcSensitivityAnalysisActionsTest extends AbstractSensitivityAnalysisTest {
                 .setActions(actions);
 
         // the cache does not create any variant of the network: the LF network is built on a hypothetical topology
-        List<String> createdVariants = new java.util.ArrayList<>();
+        List<String> createdVariants = new ArrayList<>();
         network.addListener(new com.powsybl.iidm.network.NetworkListener() {
             @Override
             public void onVariantCreated(String sourceVariantId, String targetVariantId) {
@@ -1305,7 +1383,7 @@ class DcSensitivityAnalysisActionsTest extends AbstractSensitivityAnalysisTest {
     void testNoVariantIsCreatedToReconnectABranch(boolean dc) {
         Network network = FourBusNetworkFactory.create();
         network.getLine("l14").disconnect();
-        List<String> createdVariants = new java.util.ArrayList<>();
+        List<String> createdVariants = new ArrayList<>();
         network.addListener(new com.powsybl.iidm.network.NetworkListener() {
             @Override
             public void onVariantCreated(String sourceVariantId, String targetVariantId) {

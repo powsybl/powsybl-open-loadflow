@@ -90,6 +90,30 @@ public class WoodburyEngine {
      * Note that it does not update the state vector and the network at the end (because we don't need it to just evaluate a few equations).
      */
     public static double[] runDcLoadFlowWithModifiedTargetVector(DcLoadFlowContext loadFlowContext, DisabledNetwork disabledNetwork, List<LfAction> lfActions, ReportNode reportNode) {
+        double[] targetVectorArray = computeTargetVector(loadFlowContext, disabledNetwork, lfActions);
+        getPhaseShiftTargets(loadFlowContext, disabledNetwork, lfActions).forEach((column, a1) -> targetVectorArray[column] = a1);
+        solveDc(targetVectorArray, loadFlowContext, reportNode);
+        return targetVectorArray; // now contains dx
+    }
+
+    /**
+     * Solves the DC system: the given second member is replaced by the solution.
+     */
+    public static void solveDc(double[] targetVectorArray, DcLoadFlowContext loadFlowContext, ReportNode reportNode) {
+        boolean succeeded = solve(targetVectorArray, loadFlowContext.getJacobianMatrix(), reportNode);
+        if (!succeeded) {
+            throw new PowsyblException("DC solver failed");
+        }
+    }
+
+    /**
+     * The target vector of the DC load flow, once the generator, load and HVDC actions are applied, the slack is
+     * distributed on the remaining buses, and the injections of the disabled buses and of the lost HVDC lines are removed.
+     * The phase shifts are the ones of the network: the ones of the disabled branches and of the tap changer actions
+     * are given by {@link #getPhaseShiftTargets}.
+     * The network is modified (slack distribution, injection actions): restoring it is the caller's responsibility.
+     */
+    public static double[] computeTargetVector(DcLoadFlowContext loadFlowContext, DisabledNetwork disabledNetwork, List<LfAction> lfActions) {
         Collection<LfBus> remainingBuses;
         if (disabledNetwork.getBuses().isEmpty()) {
             remainingBuses = loadFlowContext.getNetwork().getBuses();
@@ -156,46 +180,39 @@ public class WoodburyEngine {
             }
         }
 
-        if (!disabledNetwork.getBranches().isEmpty()) {
-            // set transformer phase shift to 0
-            disabledNetwork.getBranches().stream()
-                    .flatMap(lfBranch -> loadFlowContext.getEquationSystem().getEquation(lfBranch.getNum(), DcEquationType.BRANCH_TARGET_ALPHA1).stream())
-                    .map(Equation::getColumn)
-                    .forEach(column -> targetVectorArray[column] = 0);
+        return targetVectorArray;
+    }
+
+    /**
+     * The phase shifts which differ from the ones of the network, by column of the target vector: zero for the phase
+     * tap changers which are disabled, by the contingency or by an action, and the new phase shift for the ones moved
+     * by an action.
+     */
+    public static Map<Integer, Double> getPhaseShiftTargets(DcLoadFlowContext loadFlowContext, DisabledNetwork disabledNetwork, List<LfAction> lfActions) {
+        Map<Integer, Double> phaseShiftTargets = new LinkedHashMap<>();
+        // set transformer phase shift to 0
+        for (LfBranch lfBranch : disabledNetwork.getBranches()) {
+            loadFlowContext.getEquationSystem().getEquation(lfBranch.getNum(), DcEquationType.BRANCH_TARGET_ALPHA1)
+                    .ifPresent(equation -> phaseShiftTargets.put(equation.getColumn(), 0d));
         }
-
-        if (!lfActions.isEmpty()) {
-            // set transformer phase shift to new shifting value
-            lfActions.stream()
-                    .filter(AbstractLfTapChangerAction.class::isInstance)
-                    .map(action -> ((AbstractLfTapChangerAction<?>) action).getChange())
-                    .filter(Objects::nonNull)
-                    .forEach(tapPositionChange -> {
-                        LfBranch lfBranch = tapPositionChange.getBranch();
-                        loadFlowContext.getEquationSystem().getEquation(lfBranch.getNum(), DcEquationType.BRANCH_TARGET_ALPHA1).ifPresent(
-                                dcVariableTypeDcEquationTypeEquation -> {
-                                    int column = dcVariableTypeDcEquationTypeEquation.getColumn();
-                                    targetVectorArray[column] = tapPositionChange.getNewPiModel().getA1();
-                                }
-                        );
-                    });
-
-            // set transformer phase shift to 0 for disabled phase tap changers by actions
-            lfActions.stream()
-                    .filter(AbstractLfBranchAction.class::isInstance)
-                    .map(lfAction -> ((AbstractLfBranchAction<?>) lfAction).getDisabledBranches())
-                    .filter(Objects::nonNull)
-                    .flatMap(lfBranches -> lfBranches.stream().flatMap(b -> loadFlowContext.getEquationSystem().getEquation(b.getNum(), DcEquationType.BRANCH_TARGET_ALPHA1).stream()))
-                    .map(Equation::getColumn)
-                    .forEach(column -> targetVectorArray[column] = 0);
+        // set transformer phase shift to new shifting value
+        for (LfAction lfAction : lfActions) {
+            if (lfAction instanceof AbstractLfTapChangerAction<?> tapChangerAction && tapChangerAction.getChange() != null) {
+                var tapPositionChange = tapChangerAction.getChange();
+                loadFlowContext.getEquationSystem().getEquation(tapPositionChange.getBranch().getNum(), DcEquationType.BRANCH_TARGET_ALPHA1)
+                        .ifPresent(equation -> phaseShiftTargets.put(equation.getColumn(), tapPositionChange.getNewPiModel().getA1()));
+            }
         }
-
-        boolean succeeded = solve(targetVectorArray, loadFlowContext.getJacobianMatrix(), reportNode);
-        if (!succeeded) {
-            throw new PowsyblException("DC solver failed");
+        // set transformer phase shift to 0 for disabled phase tap changers by actions
+        for (LfAction lfAction : lfActions) {
+            if (lfAction instanceof AbstractLfBranchAction<?> branchAction && branchAction.getDisabledBranches() != null) {
+                for (LfBranch lfBranch : branchAction.getDisabledBranches()) {
+                    loadFlowContext.getEquationSystem().getEquation(lfBranch.getNum(), DcEquationType.BRANCH_TARGET_ALPHA1)
+                            .ifPresent(equation -> phaseShiftTargets.put(equation.getColumn(), 0d));
+                }
+            }
         }
-
-        return targetVectorArray; // now contains dx
+        return phaseShiftTargets;
     }
 
     private double calculatePower(LfBranch lfBranch) {

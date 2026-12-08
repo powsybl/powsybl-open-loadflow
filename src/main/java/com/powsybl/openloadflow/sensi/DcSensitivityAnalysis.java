@@ -99,14 +99,99 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
     }
 
     /**
+     * The flow states which only depend on the disabled buses and on the lost HVDC lines, when the injections are the
+     * ones of the base network: the slack distribution and the target vector are the same for all the contingencies
+     * and operator strategies which share them, whatever their disabled branches and their phase shifts.
+     *
+     * @param targetVector the target vector, with the phase shifts of the network
+     * @param states       the solution of the DC system for this target vector
+     */
+    private record ReferenceFlowStates(double[] targetVector, double[] states) {
+    }
+
+    private record ReferenceFlowStatesKey(Set<LfBus> disabledBuses, Set<LfHvdc> lostHvdcs) {
+    }
+
+    private static final int REFERENCE_FLOW_STATES_CACHE_SIZE = 64;
+
+    /**
+     * To compare, in tests, with the flow states computed by a load flow for each state.
+     */
+    static boolean flowStatesSuperposition = true;
+
+    // only valid for one LF network: reset at the beginning of its analysis
+    private final Map<ReferenceFlowStatesKey, ReferenceFlowStates> referenceFlowStatesCache = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<ReferenceFlowStatesKey, ReferenceFlowStates> eldest) {
+            return size() > REFERENCE_FLOW_STATES_CACHE_SIZE;
+        }
+    };
+
+    // states for a phase shift of 1 radian, by column of the target vector
+    private final Map<Integer, double[]> unitPhaseShiftStates = new HashMap<>();
+
+    private void resetFlowStatesCaches() {
+        referenceFlowStatesCache.clear();
+        unitPhaseShiftStates.clear();
+    }
+
+    /**
      * Calculate the active power flows for pre-contingency or a post-contingency state.
      * The interesting disabled branches are only phase shifters.
+     *
+     * @param baseInjections true if the injections of the LF network are the ones of the base network, false if a
+     *                       contingency has been applied on them
      */
     private DenseMatrix calculateFlowStates(DcLoadFlowContext loadFlowContext, List<ParticipatingElement> participatingElements,
-                                            DisabledNetwork disabledNetwork, List<LfAction> actions, ReportNode reportNode) {
+                                            DisabledNetwork disabledNetwork, List<LfAction> actions, ReportNode reportNode,
+                                            boolean baseInjections) {
+        boolean hasInjectionActions = actions.stream().anyMatch(action -> action instanceof LfGeneratorAction || action instanceof LfLoadAction || action instanceof LfHvdcAction);
+        if (!flowStatesSuperposition || !baseInjections || hasInjectionActions) {
+            double[] targetVector = computeTargetVector(loadFlowContext, participatingElements, disabledNetwork, actions);
+            WoodburyEngine.getPhaseShiftTargets(loadFlowContext, disabledNetwork, actions).forEach((column, a1) -> targetVector[column] = a1);
+            WoodburyEngine.solveDc(targetVector, loadFlowContext, reportNode);
+            return new DenseMatrix(targetVector.length, 1, targetVector);
+        }
+
+        // the load flow is linear and the phase shifts do not change the balance: the states are the reference ones,
+        // plus the states of each phase shift change
+        ReferenceFlowStatesKey key = new ReferenceFlowStatesKey(disabledNetwork.getBuses(), disabledNetwork.getHvdcs());
+        ReferenceFlowStates reference = referenceFlowStatesCache.get(key);
+        if (reference == null) {
+            DisabledNetwork disabledNetworkWithoutBranches = new DisabledNetwork(disabledNetwork.getBuses(), Collections.emptySet(), disabledNetwork.getHvdcs());
+            double[] targetVector = computeTargetVector(loadFlowContext, participatingElements, disabledNetworkWithoutBranches, Collections.emptyList());
+            double[] states = targetVector.clone();
+            WoodburyEngine.solveDc(states, loadFlowContext, reportNode);
+            reference = new ReferenceFlowStates(targetVector, states);
+            referenceFlowStatesCache.put(new ReferenceFlowStatesKey(Set.copyOf(disabledNetwork.getBuses()), Set.copyOf(disabledNetwork.getHvdcs())), reference);
+        }
+        double[] dx = reference.states().clone();
+        for (Map.Entry<Integer, Double> phaseShiftTarget : WoodburyEngine.getPhaseShiftTargets(loadFlowContext, disabledNetwork, actions).entrySet()) {
+            int column = phaseShiftTarget.getKey();
+            double phaseShiftChange = phaseShiftTarget.getValue() - reference.targetVector()[column];
+            if (phaseShiftChange != 0) {
+                double[] unitStates = unitPhaseShiftStates.computeIfAbsent(column, c -> {
+                    double[] unitTargetVector = new double[dx.length];
+                    unitTargetVector[c] = 1;
+                    WoodburyEngine.solveDc(unitTargetVector, loadFlowContext, reportNode);
+                    return unitTargetVector;
+                });
+                for (int row = 0; row < dx.length; row++) {
+                    dx[row] += phaseShiftChange * unitStates[row];
+                }
+            }
+        }
+        return new DenseMatrix(dx.length, 1, dx);
+    }
+
+    /**
+     * The target vector of the DC load flow, see {@link WoodburyEngine#computeTargetVector}. The LF network is restored.
+     */
+    private static double[] computeTargetVector(DcLoadFlowContext loadFlowContext, List<ParticipatingElement> participatingElements,
+                                                DisabledNetwork disabledNetwork, List<LfAction> actions) {
         DcLoadFlowParameters parameters = loadFlowContext.getParameters();
-        // the load flow modifies the network: the slack distribution mutates the participating buses, and the generator/
-        // load actions mutate their target P. Save those buses so the base network is restored for the next state.
+        // the slack distribution mutates the participating buses, and the generator/load actions mutate their target P.
+        // Save those buses so the base network is restored for the next state.
         Set<LfBus> busesToSave = new LinkedHashSet<>();
         if (parameters.isDistributedSlack()) {
             participatingElements.forEach(participatingElement -> busesToSave.add(participatingElement.getLfBus()));
@@ -117,13 +202,12 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
                 .flatMap(hvdc -> Stream.of(hvdc.getBus1(), hvdc.getBus2())).filter(Objects::nonNull).forEach(busesToSave::add);
         List<BusState> busStates = busesToSave.isEmpty() ? Collections.emptyList() : ElementState.save(busesToSave, BusState::save);
 
-        double[] dx = WoodburyEngine.runDcLoadFlowWithModifiedTargetVector(loadFlowContext, disabledNetwork, actions, reportNode);
+        double[] targetVector = WoodburyEngine.computeTargetVector(loadFlowContext, disabledNetwork, actions);
 
         if (!busStates.isEmpty()) {
             ElementState.restore(busStates);
         }
-
-        return new DenseMatrix(dx.length, 1, dx);
+        return targetVector;
     }
 
     /**
@@ -349,7 +433,7 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
             boolean hasGeneratorActions = actions.stream().anyMatch(LfGeneratorAction.class::isInstance);
             boolean hasLoadActions = actions.stream().anyMatch(action -> action instanceof LfLoadAction || action instanceof LfHvdcAction);
             if (!disabledBuses.isEmpty() || !lostPhaseControllers.isEmpty() || !lostHvdcs.isEmpty() || hasPstActions || hasGeneratorActions || hasLoadActions) {
-                newFlowStates = calculateFlowStates(loadFlowContext, participatingElements, disabledNetwork, actions, reportNode);
+                newFlowStates = calculateFlowStates(loadFlowContext, participatingElements, disabledNetwork, actions, reportNode, true);
             }
 
             engine.toPostContingencyAndOperatorStrategyStates(newFlowStates);
@@ -405,7 +489,7 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
                 newFactorStates = calculateFactorStates(loadFlowContext, factorGroups, newParticipatingElements);
             }
 
-            DenseMatrix newFlowStates = calculateFlowStates(loadFlowContext, newParticipatingElements, disabledNetwork, actions, reportNode);
+            DenseMatrix newFlowStates = calculateFlowStates(loadFlowContext, newParticipatingElements, disabledNetwork, actions, reportNode, false);
 
             engine.toPostContingencyAndOperatorStrategyStates(newFlowStates);
             engine.toPostContingencyAndOperatorStrategyStates(newFactorStates);
@@ -822,7 +906,8 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
         DisabledNetwork permanentDisabledNetwork = permanentlyIsolatedBuses.isEmpty()
                 ? new DisabledNetwork()
                 : new DisabledNetwork(permanentlyIsolatedBuses, Collections.emptySet(), permanentlyLostHvdcs);
-        DenseMatrix baseFlowStates = calculateFlowStates(loadFlowContext, participatingElements, permanentDisabledNetwork, Collections.emptyList(), sensiReportNode);
+        resetFlowStatesCaches();
+        DenseMatrix baseFlowStates = calculateFlowStates(loadFlowContext, participatingElements, permanentDisabledNetwork, Collections.emptyList(), sensiReportNode, true);
         // create workingFlowStates matrix that will be a working copy of baseFlowStates
         DenseMatrix workingFlowStates = new DenseMatrix(baseFlowStates.getRowCount(), baseFlowStates.getColumnCount());
 
