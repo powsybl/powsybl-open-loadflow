@@ -19,7 +19,6 @@ import com.powsybl.loadflow.LoadFlowParameters;
 import com.powsybl.loadflow.LoadFlowResult;
 import com.powsybl.openloadflow.OpenLoadFlowParameters;
 import com.powsybl.openloadflow.OpenLoadFlowProvider;
-import com.powsybl.openloadflow.network.LfNetworkParameters;
 import com.powsybl.openloadflow.test.CommonTestConfig;
 import com.powsybl.openloadflow.test.ServiceParameterResolver;
 import org.junit.jupiter.api.BeforeEach;
@@ -127,7 +126,7 @@ class FictitiousGeneratorTest {
 
     @Test
     void testFictitiousGeneratorWithDefaultParameters() {
-        assertEquals(LfNetworkParameters.FictitiousGeneratorVoltageControlCheckMode.FORCED, parametersExt.getFictitiousGeneratorVoltageControlCheckMode());
+        assertEquals(OpenLoadFlowParameters.FictitiousGeneratorVoltageControlCheckMode.FORCED, parametersExt.getFictitiousGeneratorVoltageControlCheckMode());
 
         LoadFlowResult result = loadFlowRunner.run(network, parameters);
 
@@ -138,7 +137,7 @@ class FictitiousGeneratorTest {
 
     @Test
     void testFictitiousGeneratorNormalMode() {
-        parametersExt.setFictitiousGeneratorVoltageControlCheckMode(LfNetworkParameters.FictitiousGeneratorVoltageControlCheckMode.NORMAL);
+        parametersExt.setFictitiousGeneratorVoltageControlCheckMode(OpenLoadFlowParameters.FictitiousGeneratorVoltageControlCheckMode.NORMAL);
 
         LoadFlowResult result = loadFlowRunner.run(network, parameters);
 
@@ -171,7 +170,7 @@ class FictitiousGeneratorTest {
         assertVoltageEquals(224, b2);
 
         // This parameter has no effect on condensers
-        parametersExt.setFictitiousGeneratorVoltageControlCheckMode(LfNetworkParameters.FictitiousGeneratorVoltageControlCheckMode.NORMAL);
+        parametersExt.setFictitiousGeneratorVoltageControlCheckMode(OpenLoadFlowParameters.FictitiousGeneratorVoltageControlCheckMode.NORMAL);
 
         result = loadFlowRunner.run(network, parameters);
 
