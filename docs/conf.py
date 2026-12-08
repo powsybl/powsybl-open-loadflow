@@ -24,9 +24,9 @@ print(f'appended {source_path}')
 # -- Project information -----------------------------------------------------
 
 # Only those 4 parameters have to be modified for each specific repository
-project = 'powsybl-open-loadflow'
+project = 'powsybl-network-analysis'
 module_name = "powsybl-network-analysis"
-github_repository = "https://github.com/powsybl/powsybl-open-loadflow/"
+github_repository = "https://github.com/powsybl/powsybl-network-analysis/"
 
 # Build year for the copyright
 copyright_year = f'2018-{ datetime.datetime.now().year }'
