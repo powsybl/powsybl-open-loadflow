@@ -16,6 +16,7 @@ import com.powsybl.commons.extensions.ExtensionJsonSerializer;
 import com.powsybl.commons.parameters.Parameter;
 import com.powsybl.commons.report.ReportNode;
 import com.powsybl.computation.ComputationManager;
+import com.powsybl.iidm.network.util.HypotheticalTopology;
 import com.powsybl.iidm.network.Network;
 import com.powsybl.iidm.network.extensions.ReferenceTerminals;
 import com.powsybl.iidm.network.extensions.SlackTerminal;
@@ -96,31 +97,42 @@ public class OpenLoadFlowProvider implements LoadFlowProvider {
             // update network state
             if (atLeastOneComponentHasToBeUpdated && result.isSuccess()
                     || parametersExt.isAlwaysUpdateNetwork()) {
-                boolean loadPowerFactorConstant = (parameters.isDistributedSlack() || parametersExt.isAreaInterchangeControl())
-                    && (parameters.getBalanceType() == LoadFlowParameters.BalanceType.PROPORTIONAL_TO_LOAD
-                    || parameters.getBalanceType() == LoadFlowParameters.BalanceType.PROPORTIONAL_TO_CONFORM_LOAD)
-                    && parametersExt.isLoadPowerFactorConstant();
-                var updateParameters = new LfNetworkStateUpdateParameters(parameters.isUseReactiveLimits(),
-                                                                          parameters.isWriteSlackBus(),
-                                                                          parameters.isPhaseShifterRegulationOn(),
-                                                                          parameters.isTransformerVoltageControlOn(),
-                                                                          parametersExt.isTransformerReactivePowerControl(),
-                                                                          loadPowerFactorConstant,
-                                                                          parameters.isDc(),
-                                                                          acParameters.getNetworkParameters().isBreakers(),
-                                                                          parametersExt.getReactivePowerDispatchMode(),
-                                                                          parametersExt.isWriteReferenceTerminals(),
-                                                                          parametersExt.getReferenceBusSelectionMode(),
-                                                                          parametersExt.isSimulateAutomationSystems());
-                result.getNetwork().updateState(updateParameters);
-
-                // zero or low impedance branch flows computation
-                computeZeroImpedanceFlows(result.getNetwork(), LoadFlowModel.AC, parameters.getDcPowerFactor());
+                updateAcState(network, parameters, parametersExt, result, acParameters);
             }
         } finally {
             if (parametersExt.isNetworkCacheEnabled()) {
                 NetworkCache.AC_LF_INSTANCE.findEntry(network, parametersExt.getNetworkCacheScope()).orElseThrow().setPause(false);
             }
+        }
+    }
+
+    private void updateAcState(Network network, LoadFlowParameters parameters, OpenLoadFlowParameters parametersExt,
+                               AcLoadFlowResult result, AcLoadFlowParameters acParameters) {
+        // cached LF networks are used on the hypothetical topology they were built on
+        HypotheticalTopology topology = parametersExt.isNetworkCacheEnabled()
+                ? NetworkCache.AC_LF_INSTANCE.findEntry(network, parametersExt.getNetworkCacheScope()).orElseThrow().getHypotheticalTopology()
+                : null;
+        try (Networks.TopologyScope ignored = Networks.useHypotheticalTopology(topology)) {
+            boolean loadPowerFactorConstant = (parameters.isDistributedSlack() || parametersExt.isAreaInterchangeControl())
+                && (parameters.getBalanceType() == LoadFlowParameters.BalanceType.PROPORTIONAL_TO_LOAD
+                || parameters.getBalanceType() == LoadFlowParameters.BalanceType.PROPORTIONAL_TO_CONFORM_LOAD)
+                && parametersExt.isLoadPowerFactorConstant();
+            var updateParameters = new LfNetworkStateUpdateParameters(parameters.isUseReactiveLimits(),
+                                                                      parameters.isWriteSlackBus(),
+                                                                      parameters.isPhaseShifterRegulationOn(),
+                                                                      parameters.isTransformerVoltageControlOn(),
+                                                                      parametersExt.isTransformerReactivePowerControl(),
+                                                                      loadPowerFactorConstant,
+                                                                      parameters.isDc(),
+                                                                      acParameters.getNetworkParameters().isBreakers(),
+                                                                      parametersExt.getReactivePowerDispatchMode(),
+                                                                      parametersExt.isWriteReferenceTerminals(),
+                                                                      parametersExt.getReferenceBusSelectionMode(),
+                                                                      parametersExt.isSimulateAutomationSystems());
+            result.getNetwork().updateState(updateParameters);
+
+            // zero or low impedance branch flows computation
+            computeZeroImpedanceFlows(result.getNetwork(), LoadFlowModel.AC, parameters.getDcPowerFactor());
         }
     }
 
@@ -227,9 +239,16 @@ public class OpenLoadFlowProvider implements LoadFlowProvider {
             Networks.resetState(network);
         }
 
-        List<LoadFlowResult.ComponentResult> componentsResult = results.stream()
-            .map(r -> processResult(network, r, parameters, parametersExt, dcParameters.getNetworkParameters().isBreakers()))
-            .toList();
+        // cached LF networks are used on the hypothetical topology they were built on
+        HypotheticalTopology topology = parametersExt.isNetworkCacheEnabled()
+                ? NetworkCache.DC_LF_INSTANCE.findEntry(network, parametersExt.getNetworkCacheScope()).orElseThrow().getHypotheticalTopology()
+                : null;
+        List<LoadFlowResult.ComponentResult> componentsResult;
+        try (Networks.TopologyScope ignored = Networks.useHypotheticalTopology(topology)) {
+            componentsResult = results.stream()
+                .map(r -> processResult(network, r, parameters, parametersExt, dcParameters.getNetworkParameters().isBreakers()))
+                .toList();
+        }
         boolean ok = results.stream().anyMatch(DcLoadFlowResult::isSuccess);
         if (parametersExt.isNetworkCacheEnabled()) {
             NetworkCache.DC_LF_INSTANCE.findEntry(network, parametersExt.getNetworkCacheScope()).orElseThrow().setPause(false);

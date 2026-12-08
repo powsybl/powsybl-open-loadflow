@@ -7,8 +7,8 @@
  */
 package com.powsybl.openloadflow;
 
-import com.powsybl.commons.PowsyblException;
 import com.powsybl.commons.extensions.Extension;
+import com.powsybl.iidm.network.util.HypotheticalTopology;
 import com.powsybl.iidm.network.*;
 import com.powsybl.iidm.network.extensions.*;
 import com.powsybl.iidm.network.regulation.RegulationMode;
@@ -92,7 +92,13 @@ public class NetworkCache<I extends NetworkCache.Input<I>, V extends NetworkCach
          */
         String getCacheScope();
 
-        void setVariantCleaner(LfNetworkList.VariantCleaner variantCleaner);
+        /**
+         * The hypothetical topology the LF networks of this entry are built on (null if it is the one of the network):
+         * it has to be used again each time the LF networks are (see {@code Networks.useHypotheticalTopology}).
+         */
+        HypotheticalTopology getHypotheticalTopology();
+
+        void setHypotheticalTopology(HypotheticalTopology hypotheticalTopology);
 
         List<V> getValues();
 
@@ -326,7 +332,7 @@ public class NetworkCache<I extends NetworkCache.Input<I>, V extends NetworkCach
 
         private final String cacheScope;
 
-        private LfNetworkList.VariantCleaner variantCleaner;
+        private HypotheticalTopology hypotheticalTopology;
 
         private final I input;
 
@@ -361,11 +367,13 @@ public class NetworkCache<I extends NetworkCache.Input<I>, V extends NetworkCach
         }
 
         @Override
-        public void setVariantCleaner(LfNetworkList.VariantCleaner variantCleaner) {
-            if (this.variantCleaner != null) {
-                throw new PowsyblException("Entry already has a variant cleaner set");
-            }
-            this.variantCleaner = variantCleaner;
+        public HypotheticalTopology getHypotheticalTopology() {
+            return hypotheticalTopology;
+        }
+
+        @Override
+        public void setHypotheticalTopology(HypotheticalTopology hypotheticalTopology) {
+            this.hypotheticalTopology = hypotheticalTopology;
         }
 
         @Override
@@ -406,10 +414,7 @@ public class NetworkCache<I extends NetworkCache.Input<I>, V extends NetworkCach
                 values = null;
                 invalidationReasons.add(invalidationReason);
             }
-            if (variantCleaner != null) {
-                variantCleaner.clean();
-                variantCleaner = null;
-            }
+            hypotheticalTopology = null;
         }
 
         private void onStructureChange() {
@@ -966,10 +971,6 @@ public class NetworkCache<I extends NetworkCache.Input<I>, V extends NetworkCach
         @Override
         public void close() {
             reset("close");
-            Network network = networkRef.get();
-            if (network != null && variantCleaner != null) {
-                variantCleaner.clean();
-            }
         }
     }
 

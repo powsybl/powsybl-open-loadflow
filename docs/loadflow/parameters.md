@@ -68,7 +68,7 @@ The default value is `false`.
 
 (param-lf-network-variant-pool-size)=
 #### networkVariantPoolSize
-This parameter is used by the DC sensitivity analysis if [`networkCacheEnabled`](#networkcacheenabled) is activated. When the cache is built with topological actions (switch or terminals connection actions), Open Load Flow needs a temporary network variant, cloned from the working variant, to keep the elements that may be reconnected. Instead of creating and removing a variant on each computation, those temporary variants are taken from a pool, created on first use for each network, and given back to the pool when the corresponding cache entry is evicted. This parameter defines the number of temporary variants of that pool. It must be strictly positive and should be at least the number of cache entries that may be simultaneously alive for a same network (for instance the number of concurrent computations), otherwise an exception is thrown when the pool is exhausted.<br>
+This parameter has no effect any more and is only kept for compatibility: the cache does not create any temporary network variant, even with topological actions (switch or terminals connection actions). The internal networks are built on a hypothetical topology of the network, which is neither modified nor cloned.<br>
 The default value is `20`.
 
 (param-lf-network-cache-scope)=

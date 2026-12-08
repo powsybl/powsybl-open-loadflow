@@ -128,30 +128,6 @@ public final class Networks {
         return LfNetwork.load(network, new LfNetworkLoaderImpl(), topoConfig, parameters, reportNode);
     }
 
-    private static Set<String> retainAndCloseNecessarySwitches(Network network, LfTopoConfig topoConfig) {
-        network.getSwitchStream()
-                .filter(sw -> sw.getVoltageLevel().getTopologyKind() == TopologyKind.NODE_BREAKER)
-                .forEach(sw -> sw.setRetained(false));
-        topoConfig.getSwitchesToOpen().stream()
-                .filter(sw -> sw.getVoltageLevel().getTopologyKind() == TopologyKind.NODE_BREAKER)
-                .forEach(sw -> sw.setRetained(true));
-        topoConfig.getSwitchesToClose().stream()
-                .filter(sw -> sw.getVoltageLevel().getTopologyKind() == TopologyKind.NODE_BREAKER)
-                .forEach(sw -> sw.setRetained(true));
-
-        Set<String> closedBranchesOrSwitches = new LinkedHashSet<>();
-        topoConfig.getSwitchesToClose().forEach(sw -> {
-            sw.setOpen(false);
-            closedBranchesOrSwitches.add(sw.getId());
-        }); // in order to be present in the network.
-        topoConfig.getBranchIdsToClose().stream().map(network::getBranch).forEach(branch -> {
-            branch.getTerminal1().connect();
-            branch.getTerminal2().connect();
-            closedBranchesOrSwitches.add(branch.getId());
-        }); // in order to be present in the network.
-        return closedBranchesOrSwitches;
-    }
-
     private static void restoreInitialTopology(LfNetwork network, Set<String> switchAndBranchIdsToClose, LfNetworkParameters networkParameters) {
         var connectivity = network.getConnectivity();
         connectivity.startTemporaryChanges();
@@ -307,6 +283,36 @@ public final class Networks {
     }
 
     /**
+     * The hypothetical topology the LF networks of the list are built on, null if they are built on the topology of
+     * the network. It has to be given to {@link #useHypotheticalTopology} when the LF networks are used after the list
+     * is closed (LF networks kept in a cache).
+     */
+    public static HypotheticalTopology getHypotheticalTopology(LfNetworkList lfNetworkList) {
+        return lfNetworkList.getVariantCleaner() instanceof HypotheticalTopologyCleaner cleaner ? cleaner.topology() : null;
+    }
+
+    /**
+     * Use of a hypothetical topology by the current thread, until it is closed
+     */
+    public interface TopologyScope extends AutoCloseable {
+        @Override
+        void close();
+    }
+
+    /**
+     * Makes the given hypothetical topology (may be null: nothing to do) the one of the LF networks of the current
+     * thread, until the returned scope is closed. No variant is created and the network is not modified.
+     */
+    public static TopologyScope useHypotheticalTopology(HypotheticalTopology topology) {
+        if (topology == null) {
+            return () -> { };
+        }
+        HypotheticalTopology previousTopology = HYPOTHETICAL_TOPOLOGY.get();
+        HYPOTHETICAL_TOPOLOGY.set(topology);
+        return () -> restoreTopology(topology, previousTopology);
+    }
+
+    /**
      * Stops using a hypothetical topology when the LF networks built on it are closed
      */
     private record HypotheticalTopologyCleaner(HypotheticalTopology topology, HypotheticalTopology previousTopology) implements LfNetworkList.VariantCleaner {
@@ -390,58 +396,6 @@ public final class Networks {
      */
     public static boolean isConnected(Terminal terminal, boolean breakers) {
         return getBus(terminal, breakers) != null;
-    }
-
-    public static LfNetworkList loadWithReconnectableElements(Network network, LfTopoConfig topoConfig, LfNetworkParameters networkParameters,
-                                                              LfNetworkList.VariantProvider variantProvider, LfNetworkList.VariantCleanerFactory variantCleanerFactory, ReportNode reportNode) {
-        return loadWithReconnectableElements(network, topoConfig, networkParameters, variantProvider, variantCleanerFactory, reportNode, false);
-    }
-
-    public static LfNetworkList loadWithReconnectableElements(Network network, LfTopoConfig topoConfig, LfNetworkParameters networkParameters,
-                                                              LfNetworkList.VariantProvider variantProvider, LfNetworkList.VariantCleanerFactory variantCleanerFactory, ReportNode reportNode,
-                                                              boolean keepForPermanentContingency) {
-        LfTopoConfig modifiedTopoConfig;
-        if (networkParameters.isSimulateAutomationSystems()) {
-            modifiedTopoConfig = new LfTopoConfig(topoConfig);
-            addElementsToOperateByAutomationSystem(network, modifiedTopoConfig);
-            if (modifiedTopoConfig.isBreaker()) {
-                networkParameters.setBreakers(true);
-            }
-        } else {
-            modifiedTopoConfig = topoConfig;
-        }
-        if (!modifiedTopoConfig.isBreaker() && modifiedTopoConfig.getBranchIdsToClose().isEmpty()) {
-            return new LfNetworkList(load(network, topoConfig, networkParameters, reportNode));
-        } else {
-            if (!networkParameters.isBreakers() && modifiedTopoConfig.isBreaker()) {
-                throw new PowsyblException("LF networks have to be built from bus/breaker view");
-            }
-
-            // create a temporary working variant to build LF networks
-            String workingVariantId = network.getVariantManager().getWorkingVariantId();
-            String tmpVariantId = variantProvider.getTmpVariantId(workingVariantId);
-
-            // retain in topology all switches that could be open or close
-            // and close switches that could be closed during the simulation
-            Set<String> closedBranchesOrSwitches = retainAndCloseNecessarySwitches(network, modifiedTopoConfig);
-
-            // save IDs before restoreInitialTopology mutates the set
-            List<String> permanentContingencyBranchIds = keepForPermanentContingency
-                    ? new ArrayList<>(closedBranchesOrSwitches)
-                    : Collections.emptyList();
-
-            List<LfNetwork> lfNetworks = load(network, modifiedTopoConfig, networkParameters, reportNode);
-
-            if (!keepForPermanentContingency && !closedBranchesOrSwitches.isEmpty()) {
-                for (LfNetwork lfNetwork : lfNetworks) {
-                    // disable all buses and branches not connected to main component (because of switch to close)
-                    restoreInitialTopology(lfNetwork, closedBranchesOrSwitches, networkParameters);
-                }
-            }
-
-            LfNetworkList.VariantCleaner variantCleaner = variantCleanerFactory.create(network, workingVariantId, tmpVariantId);
-            return new LfNetworkList(lfNetworks, variantCleaner, permanentContingencyBranchIds);
-        }
     }
 
     public static Iterable<Bus> getBuses(Network network, boolean breaker) {

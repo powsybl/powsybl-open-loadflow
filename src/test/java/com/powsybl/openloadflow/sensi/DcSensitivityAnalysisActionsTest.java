@@ -1181,6 +1181,16 @@ class DcSensitivityAnalysisActionsTest extends AbstractSensitivityAnalysisTest {
                 .setOperatorStrategies(operatorStrategies)
                 .setActions(actions);
 
+        // the cache does not create any variant of the network: the LF network is built on a hypothetical topology
+        List<String> createdVariants = new java.util.ArrayList<>();
+        network.addListener(new com.powsybl.iidm.network.NetworkListener() {
+            @Override
+            public void onVariantCreated(String sourceVariantId, String targetVariantId) {
+                createdVariants.add(targetVariantId);
+            }
+        });
+        int variantCount = network.getVariantManager().getVariantIds().size();
+
         var contSimpleState = SensitivityState.postContingency("l23");
         var contAndOpStratState = new SensitivityState("l23", "reclose l35");
         // first run creates the cache entry, second one reuses it
@@ -1197,6 +1207,9 @@ class DcSensitivityAnalysisActionsTest extends AbstractSensitivityAnalysisTest {
                 result.getSensitivityValue(contAndOpStratState, "g2", "l13", SensitivityFunctionType.BRANCH_ACTIVE_POWER_1,
                     SensitivityVariableType.INJECTION_ACTIVE_POWER), LoadFlowAssert.DELTA_SENSITIVITY_VALUE);
         }
+        assertEquals(List.of(), createdVariants);
+        assertEquals(variantCount, network.getVariantManager().getVariantIds().size());
+        assertFalse(network.getLine("l35").getTerminal1().isConnected());
         NetworkCache.DC_SENSI_INSTANCE.clear();
     }
 

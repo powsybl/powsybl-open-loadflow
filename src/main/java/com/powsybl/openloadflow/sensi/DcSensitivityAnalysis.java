@@ -653,10 +653,9 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
         if (lfParametersExt.isNetworkCacheEnabled()) {
             var entry = NetworkCache.DC_SENSI_INSTANCE.get(network, new NetworkCache.DcSensiInput(lfParameters, topoConfig.toKeys()));
             if (entry.getValues() == null) {
-                // create networks including all necessary switches
-                try (LfNetworkList lfNetworkList = Networks.loadWithReconnectableElements(network, topoConfig, lfNetworkParameters,
-                        new LfNetworkList.PoolVariantAcquirer(network, lfParametersExt.getNetworkVariantPoolSize()), LfNetworkList.WorkingVariantReverter::new,
-                        sensiReportNode, true)) {
+                // Create networks including all necessary switches. The network is not modified and no variant is
+                // created: the LF networks are built on a hypothetical topology, which is kept with them in the cache.
+                try (LfNetworkList lfNetworkList = Networks.loadWithReconnectableElements(network, topoConfig, lfNetworkParameters, sensiReportNode, true)) {
                     if (lfNetworkList.getList().isEmpty()) {
                         throw new PowsyblException("Empty network");
                     }
@@ -668,18 +667,18 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
                             .map(n -> new NetworkCache.DcSensiValue(new DcLoadFlowContext(n, dcLoadFlowParameters), permanentContingencyBranchIds))
                             .toList();
                     entry.setValues(values);
-                    LfNetworkList.VariantCleaner variantCleaner = lfNetworkList.getVariantCleaner();
-                    if (variantCleaner != null) {
-                        entry.setVariantCleaner(new LfNetworkList.PoolVariantReleaser(network, entry.getWorkingVariantId(), variantCleaner.getTmpVariantId()));
-                    }
+                    entry.setHypotheticalTopology(Networks.getHypotheticalTopology(lfNetworkList));
                 }
             }
             NetworkCache.DcSensiValue value = entry.getValues().getFirst();
             LfNetwork lfNetwork = value.getNetwork();
             DcLoadFlowContext loadFlowContext = value.getContext();
-            analyseNetwork(network, contingencies, variableSets, factorReader, resultWriter, sensiReportNode, lfNetwork,
-                    propagatedContingencies, actions, operatorStrategies, breakers, loadFlowContext, lfParameters, lfParametersExt,
-                    value.getPermanentContingencyBranchIds());
+            // the cached LF networks are used on the topology they were built on
+            try (Networks.TopologyScope ignored = Networks.useHypotheticalTopology(entry.getHypotheticalTopology())) {
+                analyseNetwork(network, contingencies, variableSets, factorReader, resultWriter, sensiReportNode, lfNetwork,
+                        propagatedContingencies, actions, operatorStrategies, breakers, loadFlowContext, lfParameters, lfParametersExt,
+                        value.getPermanentContingencyBranchIds());
+            }
         } else {
             // create networks including all necessary switches
             // branches that reconnect small components are kept enabled and modeled as permanent contingencies in Woodbury

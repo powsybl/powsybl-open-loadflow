@@ -38,19 +38,15 @@ public class DcLoadFlowFromCache extends AbstractLoadFlowFromCache<DcLoadFlowPar
         LfTopoConfig topoConfig = new LfTopoConfig();
         configureTopoConfig(topoConfig);
 
-        // Because of caching, we only need to switch back to working variant but not to remove the variant, thus
-        // WorkingVariantReverter is used instead of DefaultVariantCleaner
-        try (LfNetworkList lfNetworkList = Networks.loadWithReconnectableElements(network, topoConfig, acOrDcParameters.getNetworkParameters(),
-                new LfNetworkList.VariantCloner(network), LfNetworkList.WorkingVariantReverter::new, reportNode)) {
+        // The network is not modified and no variant is created: the LF networks are built on a hypothetical
+        // topology, which is kept with them in the cache.
+        try (LfNetworkList lfNetworkList = Networks.loadWithReconnectableElements(network, topoConfig, acOrDcParameters.getNetworkParameters(), reportNode)) {
             values = lfNetworkList.getList()
                     .stream()
                     .map(n -> new NetworkCache.DcLfValue(new DcLoadFlowContext(n, acOrDcParameters)))
                     .toList();
             entry.setValues(values);
-            LfNetworkList.VariantCleaner variantCleaner = lfNetworkList.getVariantCleaner();
-            if (variantCleaner != null) {
-                entry.setVariantCleaner(new LfNetworkList.DefaultVariantCleaner(network, entry.getWorkingVariantId(), variantCleaner.getTmpVariantId()));
-            }
+            entry.setHypotheticalTopology(Networks.getHypotheticalTopology(lfNetworkList));
         }
         return values;
     }
@@ -78,8 +74,11 @@ public class DcLoadFlowFromCache extends AbstractLoadFlowFromCache<DcLoadFlowPar
         if (values == null) {
             values = initValues(entry);
         }
-        return values.stream()
-                .map(DcLoadFlowFromCache::run)
-                .collect(Collectors.toList());
+        // the cached LF networks are used on the topology they were built on
+        try (Networks.TopologyScope ignored = Networks.useHypotheticalTopology(entry.getHypotheticalTopology())) {
+            return values.stream()
+                    .map(DcLoadFlowFromCache::run)
+                    .collect(Collectors.toList());
+        }
     }
 }

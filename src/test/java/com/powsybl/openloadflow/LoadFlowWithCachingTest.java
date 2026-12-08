@@ -627,11 +627,12 @@ class LoadFlowWithCachingTest {
 
         parametersExt.setActionableSwitchesIds(Set.of("S1VL1_LD1_BREAKER"));
         loadFlowRunner.run(network, parameters);
-        assertEquals(2, network.getVariantManager().getVariantIds().size());
+        // the cache does not create any variant: the LF networks are built on a hypothetical topology
+        assertEquals(1, network.getVariantManager().getVariantIds().size());
 
         parametersExt.setActionableSwitchesIds(Set.of("S1VL1_TWT_BREAKER"));
         loadFlowRunner.run(network, parameters);
-        assertEquals(2, network.getVariantManager().getVariantIds().size());
+        assertEquals(1, network.getVariantManager().getVariantIds().size());
     }
 
     @ParameterizedTest
