@@ -18,7 +18,7 @@
         <version>2.5.0-SNAPSHOT</version>
     </parent>
 
-    <artifactId>powsybl-na-distribution</artifactId>
+    <artifactId>powsybl-distribution-na</artifactId>
     <packaging>pom</packaging>
     <name>powsybl network analysis distribution</name>
     <description>Aggregates all the modules, e.g. for the code coverage report</description>
