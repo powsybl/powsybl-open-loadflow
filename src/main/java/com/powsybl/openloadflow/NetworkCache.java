@@ -220,9 +220,20 @@ public class NetworkCache<I extends NetworkCache.Input<I>, V extends NetworkCach
                 return "parameters";
             }
             if (!topoConfigKeys.equals(other.topoConfigKeys)) {
-                return "topology configuration";
+                // which keys differ tells the caller what to declare for the cache to be reused
+                Set<String> onlyHere = new TreeSet<>(topoConfigKeys);
+                onlyHere.removeAll(other.topoConfigKeys);
+                Set<String> onlyThere = new TreeSet<>(other.topoConfigKeys);
+                onlyThere.removeAll(topoConfigKeys);
+                return "topology configuration, new: " + abbreviate(onlyHere) + ", no longer: " + abbreviate(onlyThere);
             }
             return null;
+        }
+
+        private static String abbreviate(Set<String> keys) {
+            int maxKeys = 5;
+            return keys.size() <= maxKeys ? keys.toString()
+                    : keys.stream().limit(maxKeys).toList() + " and " + (keys.size() - maxKeys) + " more";
         }
 
         @Override

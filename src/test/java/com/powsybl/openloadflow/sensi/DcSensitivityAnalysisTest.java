@@ -1514,7 +1514,7 @@ class DcSensitivityAnalysisTest extends AbstractSensitivityAnalysisTest {
         assertNull(input.hasChanged(new NetworkCache.DcSensiInput(parameters, Set.of("a"))));
 
         // topo config differs
-        assertEquals("topology configuration", input.hasChanged(new NetworkCache.DcSensiInput(parameters, Set.of("b"))));
+        assertEquals("topology configuration, new: [a], no longer: [b]", input.hasChanged(new NetworkCache.DcSensiInput(parameters, Set.of("b"))));
 
         // parameters differ
         LoadFlowParameters otherParameters = new LoadFlowParameters();

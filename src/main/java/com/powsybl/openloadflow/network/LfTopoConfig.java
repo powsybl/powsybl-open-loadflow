@@ -118,6 +118,19 @@ public class LfTopoConfig {
      * to the same loaded networks, whatever the contingencies and actions they come from.
      */
     public Set<String> toKeys() {
+        Set<String> keys = toDcKeys();
+        branchIdsOpenableSide1.forEach(branchId -> keys.add("branchOpenableSide1:" + branchId));
+        branchIdsOpenableSide2.forEach(branchId -> keys.add("branchOpenableSide2:" + branchId));
+        return keys;
+    }
+
+    /**
+     * Same as {@link #toKeys()} for networks only used with DC equations: a branch which may be opened at one side has
+     * the same DC model as another one (only AC equations have terms for a branch open at one side), so the branches
+     * a contingency may open at one side are not part of the keys. The DC networks loaded for a list of contingencies
+     * can thus be used for another one.
+     */
+    public Set<String> toDcKeys() {
         Set<String> keys = new HashSet<>();
         switchesToOpen.forEach(sw -> keys.add("switchToOpen:" + sw.getId()));
         switchesToClose.forEach(sw -> keys.add("switchToClose:" + sw.getId()));
@@ -125,8 +138,6 @@ public class LfTopoConfig {
         branchIdsWithPtcToRetain.forEach(branchId -> keys.add("ptcToRetain:" + branchId));
         branchIdsWithRtcToRetain.forEach(branchId -> keys.add("rtcToRetain:" + branchId));
         shuntIdsToOperate.forEach(shuntId -> keys.add("shuntToOperate:" + shuntId));
-        branchIdsOpenableSide1.forEach(branchId -> keys.add("branchOpenableSide1:" + branchId));
-        branchIdsOpenableSide2.forEach(branchId -> keys.add("branchOpenableSide2:" + branchId));
         branchIdsToClose.forEach(branchId -> keys.add("branchToClose:" + branchId));
         return keys;
     }

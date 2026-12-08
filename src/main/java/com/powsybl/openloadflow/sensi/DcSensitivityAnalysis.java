@@ -256,8 +256,11 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
                 .filter(Objects::nonNull)
                 .flatMap(Collection::stream)
                 .filter(actionElement -> !elementsToReconnect.contains(actionElement.getLfElement().getId()))
+                // the same holds for a branch which is open in the network and only kept in the LF network because another
+                // action may close it (permanent contingency)
                 .filter(actionElement -> !(actionElement instanceof ComputedSwitchBranchElement switchElement && !switchElement.isEnabled()
-                        && contingencyBranchIds.contains(actionElement.getLfElement().getId())))
+                        && (contingencyBranchIds.contains(actionElement.getLfElement().getId())
+                            || permanentContingencyBranchIds.contains(actionElement.getLfElement().getId()))))
                 // likewise, an action closing a branch which is already closed changes nothing: its element is skipped, as it
                 // would add the branch a second time
                 .filter(actionElement -> !(actionElement instanceof ComputedSwitchBranchElement switchElement && switchElement.isEnabled()
@@ -651,7 +654,7 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
         var dcLoadFlowParameters = createDcLoadFlowParameters(lfNetworkParameters, matrixFactory, lfParameters, lfParametersExt);
 
         if (lfParametersExt.isNetworkCacheEnabled()) {
-            var entry = NetworkCache.DC_SENSI_INSTANCE.get(network, new NetworkCache.DcSensiInput(lfParameters, topoConfig.toKeys()));
+            var entry = NetworkCache.DC_SENSI_INSTANCE.get(network, new NetworkCache.DcSensiInput(lfParameters, topoConfig.toDcKeys()));
             if (entry.getValues() == null) {
                 // Create networks including all necessary switches. The network is not modified and no variant is
                 // created: the LF networks are built on a hypothetical topology, which is kept with them in the cache.

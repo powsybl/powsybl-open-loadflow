@@ -1020,6 +1020,43 @@ class DcSensitivityAnalysisActionsTest extends AbstractSensitivityAnalysisTest {
         }
     }
 
+    /**
+     * An action opening a switch which is already open changes nothing, even when another declared action (not used
+     * by the operator strategy) may close it: the switch is then kept in the LF network as a permanent contingency,
+     * and must not be opened a second time by the action.
+     */
+    @Test
+    void testActionOpeningASwitchAlreadyOpenAndDeclaredAsClosable() {
+        Network network = NodeBreakerNetworkFactory.create();
+        network.getSwitch("C").setOpen(true);
+        runDcLf(network);
+
+        SensitivityAnalysisParameters sensiParameters = createParameters(true, "VL1_0", true)
+                .setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.CONTINGENCIES_AND_OPERATOR_STRATEGIES);
+        List<SensitivityFactor> factors = createFactorMatrix(List.of(network.getGenerator("G")),
+                network.getBranchStream().toList());
+        List<OperatorStrategy> operatorStrategies = List.of(new OperatorStrategy("open C",
+                ContingencyContext.none(),
+                new TrueCondition(), List.of("open C")));
+        var openCState = new SensitivityState(null, "open C");
+
+        for (List<Action> actions : List.of(
+                List.<Action>of(new SwitchAction("open C", "C", true)),
+                List.<Action>of(new SwitchAction("open C", "C", true), new SwitchAction("close C", "C", false)))) {
+            SensitivityAnalysisResult result = sensiRunner.run(network, factors, new SensitivityAnalysisRunParameters()
+                    .setContingencies(Collections.emptyList())
+                    .setParameters(sensiParameters)
+                    .setOperatorStrategies(operatorStrategies)
+                    .setActions(actions));
+            assertSame(SensitivityAnalysisResult.Status.SUCCESS, result.getStateStatus(openCState));
+            // C is open: all the flow goes through L2, with or without the action
+            for (SensitivityState state : List.of(SensitivityState.PRE_CONTINGENCY, openCState)) {
+                assertEquals(0, result.getFunctionReferenceValue(state, "L1", SensitivityFunctionType.BRANCH_ACTIVE_POWER_1), LoadFlowAssert.DELTA_POWER, actions.size() + " actions, " + state);
+                assertEquals(600d, result.getFunctionReferenceValue(state, "L2", SensitivityFunctionType.BRANCH_ACTIVE_POWER_1), LoadFlowAssert.DELTA_POWER, actions.size() + " actions, " + state);
+            }
+        }
+    }
+
     @Test
     void testPreventiveAction() {
         Network network = NodeBreakerNetworkFactory.create();
