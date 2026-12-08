@@ -63,8 +63,11 @@ public abstract class AbstractAcSolver implements AcSolver {
             mismatches.add(new MismatchInfo(equation.getColumn(), equation.getType(), mismatch[equation.getColumn()]));
         }
         for (var equationArray : equationSystem.getEquationArrays()) {
-            for (int column = equationArray.getFirstColumn(); column < equationArray.getFirstColumn() + equationArray.getLength(); column++) {
-                mismatches.add(new MismatchInfo(column, equationArray.getType(), mismatch[column]));
+            for (int elementNum = 0; elementNum < equationArray.getElementCount(); elementNum++) {
+                if (equationArray.isElementActive(elementNum)) {
+                    int column = equationArray.getElementNumToColumn(elementNum);
+                    mismatches.add(new MismatchInfo(column, equationArray.getType(), mismatch[column]));
+                }
             }
         }
         return mismatches;

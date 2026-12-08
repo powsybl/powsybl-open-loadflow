@@ -164,7 +164,7 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
         LOGGER.debug("Variables index updated ({} rows)", rowCount);
     }
 
-    private void update() {
+    protected void update() {
         if (!variablesIndexValid) {
             updateVariablesToFind();
         }

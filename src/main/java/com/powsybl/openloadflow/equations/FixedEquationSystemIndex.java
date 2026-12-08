@@ -1,5 +1,6 @@
 package com.powsybl.openloadflow.equations;
 
+import com.powsybl.commons.PowsyblException;
 import org.apache.commons.lang3.tuple.Pair;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,14 +24,19 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
 
     private final Map<Integer, List<Equation<V, E>>> allSortedEquationsMap;
 
+    private final Map<Integer, Equation<V, E>> allActiveSortedEquationsMap;
+
+    protected boolean fixedVariablesIndexValid = false;
+
+    protected boolean fixedEquationsIndexValid = false;
+
+
+
     public FixedEquationSystemIndex(EquationSystem<V, E> equationSystem, VariablePairing<V, E> variablePairing) {
         super(equationSystem);
         this.variablePairing = variablePairing;
         this.allSortedEquationsMap = new TreeMap<>();
-    }
-
-    public VariablePairing<V, E> getVariablePairing() {
-        return variablePairing;
+        this.allActiveSortedEquationsMap = new TreeMap<>();
     }
 
     @Override
@@ -46,44 +52,57 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
 
     @Override
     protected void updateVariablesToFind() {
-        sortedVariablesToFind = sortedMapVariablesToFindRefCount.keySet().stream().sorted().toList();
-        elementCount = equationSystem.getElementCount(variablePairing.getBlockIndexingElementType());
-        rowCount = 0;
-        List<Variable<V>> variablesToProcess = new ArrayList<>(sortedVariablesToFind);
-        for (int element = 0; element < elementCount; element++) {
-            for (V variableType : variablePairing.getVariablesToSortInBlockIndexing()) {
-                Variable<V> v = equationSystem.getVariable(element, variableType);
-                v.setRow(rowCount++);
-                variablesToProcess.remove(v);
+        if (!fixedVariablesIndexValid) {
+            sortedVariablesToFind = sortedMapVariablesToFindRefCount.keySet().stream().sorted().toList();
+            elementCount = equationSystem.getElementCount(variablePairing.getBlockIndexingElementType());
+            rowCount = 0;
+            List<Variable<V>> variablesToProcess = new ArrayList<>(sortedVariablesToFind);
+            for (int element = 0; element < elementCount; element++) {
+                for (V variableType : variablePairing.getVariablesToSortInBlockIndexing()) {
+                    Variable<V> v = equationSystem.getVariable(element, variableType);
+                    v.setRow(rowCount++);
+                    variablesToProcess.remove(v);
+                }
             }
+            for (Variable<V> v : variablesToProcess) {
+                v.setRow(rowCount++);
+            }
+            sortedVariablesToFind = sortedMapVariablesToFindRefCount.keySet().stream().sorted(Comparator.comparingInt(Variable::getRow)).toList();
+            variablesIndexValid = true;
+            fixedVariablesIndexValid = true;
+            LOGGER.debug("Fixed variables index updated ({} rows)", rowCount);
         }
-        for (Variable<V> v : variablesToProcess) {
-            v.setRow(rowCount++);
-        }
-        sortedVariablesToFind = sortedMapVariablesToFindRefCount.keySet().stream().sorted(Comparator.comparingInt(Variable::getRow)).toList();
-        variablesIndexValid = true;
-        LOGGER.debug("Fixed variables index updated ({} rows)", rowCount);
     }
 
     @Override
     protected void updateEquationsToSolve() {
-        sortedSingleEquationsToSolve = sortedSetSingleEquationsToSolve.stream().toList();
-
-        super.updateEquationsToSolve();
-        allSortedEquationsMap.clear();
-        columnCount = 0;
-        for (Variable<V> v : sortedVariablesToFind) {
-            int column = v.getRow(); // Pairing the column to the same variable row
-            Set<Pair<E, Integer>> equationsInfo = variablePairing.getAlternativeEquations(v);
-            for (Pair<E, Integer> eqInfo : equationsInfo) {
-                Equation<V, E> eq = equationSystem.getEquation(eqInfo.getRight(), eqInfo.getLeft()).orElseThrow();
-                eq.setColumn(column);
-                allSortedEquationsMap.computeIfAbsent(column, k -> new ArrayList<>()).add(eq);
+        if (!fixedEquationsIndexValid) {
+            sortedSingleEquationsToSolve = sortedSetSingleEquationsToSolve.stream().toList();
+            allSortedEquationsMap.clear();
+            columnCount = 0;
+            for (Variable<V> v : sortedVariablesToFind) {
+                int column = v.getRow(); // Pairing the column to the same variable row
+                Set<Pair<E, Integer>> equationsInfo = variablePairing.getAlternativeEquations(v);
+                for (Pair<E, Integer> eqInfo : equationsInfo) {
+                    Equation<V, E> eq = equationSystem.getEquation(eqInfo.getRight(), eqInfo.getLeft()).orElseThrow();
+                    eq.setColumn(column);
+                    allSortedEquationsMap.computeIfAbsent(column, k -> new ArrayList<>()).add(eq);
+                    if (eq.isActive()) {
+                        allActiveSortedEquationsMap.put(column, eq);
+                    }
+                }
+                columnCount++;
             }
-            columnCount++;
+            equationsIndexValid = true;
+            fixedVariablesIndexValid = true;
+            LOGGER.debug("Fixed equations index updated ({} columns)", columnCount);
         }
-        equationsIndexValid = true;
-        LOGGER.debug("Fixed equations index updated ({} columns)", columnCount);
+    }
+
+    @Override
+    public Equation<V, E> getEquationAtColumn(int column) {
+        update();
+        return allActiveSortedEquationsMap.get(column);
     }
 
     public Map<Integer, List<Equation<V, E>>> getAllSortedEquationsMap() {

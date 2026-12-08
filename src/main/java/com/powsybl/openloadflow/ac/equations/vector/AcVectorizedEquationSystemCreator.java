@@ -54,9 +54,9 @@ public class AcVectorizedEquationSystemCreator extends AcEquationSystemCreator {
             new ClosedBranchSide2ReactiveFlowEquationTermArrayEvaluator(networkVector.getBranchVector(), networkVector.getBusVector(), equationSystem.getVariableSet()));
         qArray.addTermArray(closedQ2Array);
 
-        networkVector.startListening();
-
         super.create(equationSystem);
+
+        networkVector.startListening();
 
         closedP1Array.compress();
         closedP2Array.compress();
