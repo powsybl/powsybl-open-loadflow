@@ -63,10 +63,10 @@ public class FixedJacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E>
 
     @Override
     protected void updateDer(boolean termActiveStatusChanged) {
+        super.updateDer(termActiveStatusChanged);
         for (Variable<V> variable : fixedEquationSystemIndex.getDeactivatedVariables()) {
             matrix.setQuickAtIndex(identityMatrixElementIndices.get(variable.getRow()), 1);
         }
-        super.updateDer(termActiveStatusChanged);
     }
 
     // Class used to safely fill a Matrix, in particular for Sparse Matrix, a row should not be added twice in the same column

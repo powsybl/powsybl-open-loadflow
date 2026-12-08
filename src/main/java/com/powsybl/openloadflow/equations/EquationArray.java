@@ -263,7 +263,9 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
             } else {
                 length--;
             }
-            invalidateElementNumToColumn();
+            if (!fixedJacobianMode) {
+                invalidateElementNumToColumn();
+            }
             equationSystem.notifyEquationArrayChange(this, elementNum,
                     active ? EquationEventType.EQUATION_ACTIVATED : EquationEventType.EQUATION_DEACTIVATED);
         }

@@ -43,17 +43,6 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
     }
 
     @Override
-    protected void addEquation(SingleEquation<V, E> equation) {
-        sortedSetSingleEquationsToSolve.add(equation);
-        for (SingleEquationTerm<V, E> term : equation.getTerms()) {
-            if (term.isActive()) {
-                addTerm(term);
-            }
-        }
-    }
-
-
-    @Override
     protected void updateVariablesToFind() {
         if (!fixedVariablesIndexValid) {
             deactivatedVariables.clear();
@@ -120,8 +109,8 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
                 columnCount++;
             }
             equationsIndexValid = true;
-            fixedVariablesIndexValid = true;
-            LOGGER.debug("Fixed equations index updated ({} columns)", columnCount);
+            fixedEquationsIndexValid = true;
+            LOGGER.info("Fixed equations index updated ({} columns)", columnCount);
         }
     }
 
