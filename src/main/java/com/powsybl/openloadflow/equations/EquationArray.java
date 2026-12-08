@@ -597,7 +597,6 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
 
         // calculate all derivative values
         // process column by column so equation by equation of the array
-        boolean fillWithZero = false;
         for (int elementNum = 0; elementNum < elementCount; elementNum++) {
             // skip inactive elements (unless if being in fixed Jacobian mode)
             if (!elementActive[elementNum]) {

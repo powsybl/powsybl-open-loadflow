@@ -11,6 +11,7 @@ import com.powsybl.iidm.network.Battery;
 import com.powsybl.iidm.network.Bus;
 import com.powsybl.iidm.network.Generator;
 import com.powsybl.iidm.network.Network;
+import com.powsybl.iidm.network.extensions.ActivePowerControlAdder;
 import com.powsybl.iidm.network.regulation.RegulationMode;
 import com.powsybl.iidm.network.test.BatteryNetworkFactory;
 import com.powsybl.loadflow.LoadFlow;
@@ -116,5 +117,32 @@ class AcLoadFlowBatteryTest {
         result = loadFlowRunner.run(network, parameters);
         assertTrue(result.isFullyConverged());
         assertReactivePowerEquals(-10, battery1.getTerminal());
+    }
+
+    @Test
+    void testBatteryTanPhi() {
+        battery1.setTargetP(300)
+                .newExtension(ActivePowerControlAdder.class)
+                    .withParticipate(false)
+                    .add();
+        battery1.newVoltageRegulation()
+                    .withMode(RegulationMode.REACTIVE_POWER_PER_ACTIVE_POWER)
+                    .withSlope(0.4)
+                    .withRegulating(true)
+                    .build();
+        LoadFlowResult result = loadFlowRunner.run(network, parameters);
+        assertTrue(result.isFullyConverged());
+        assertActivePowerEquals(-300.0, battery1.getTerminal());
+        assertReactivePowerEquals(-120.0, battery1.getTerminal());
+
+        battery1.newVoltageRegulation()
+                .withMode(RegulationMode.REACTIVE_POWER_PER_ACTIVE_POWER)
+                .withSlope(-0.4)
+                .withRegulating(true)
+                .build();
+        result = loadFlowRunner.run(network, parameters);
+        assertTrue(result.isFullyConverged());
+        assertActivePowerEquals(-300.0, battery1.getTerminal());
+        assertReactivePowerEquals(120.0, battery1.getTerminal());
     }
 }
