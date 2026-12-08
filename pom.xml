@@ -56,7 +56,7 @@
 
         <powsybl-core.version>7.5.0</powsybl-core.version>
 
-        <sonar.coverage.jacoco.xmlReportPaths>../distribution/target/site/jacoco-aggregate/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
+        <sonar.coverage.jacoco.xmlReportPaths>../distribution-na/target/site/jacoco-aggregate/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
 
         <!--  This is required for later correct replacement of argline -->
         <argLine/>
