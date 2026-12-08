@@ -2,6 +2,15 @@
 
 This guide explains how to run a Ward network reduction using PowSyBl Open Load Flow in Java.
 
+The network reduction is provided by the `powsybl-open-reduction` module:
+```xml
+<dependency>
+    <groupId>com.powsybl</groupId>
+    <artifactId>powsybl-open-reduction</artifactId>
+    <version>${powsybl-network-analysis.version}</version>
+</dependency>
+```
+
 ## Basic usage
 
 To perform a network reduction, you need:
@@ -15,9 +24,9 @@ import com.powsybl.loadflow.LoadFlow;
 import com.powsybl.loadflow.LoadFlowParameters;
 import com.powsybl.math.matrix.MatrixFactory;
 import com.powsybl.math.matrix.SparseMatrixFactory;
-import com.powsybl.openloadflow.reduction.ReductionEngine;
-import com.powsybl.openloadflow.reduction.WardReduction;
-import com.powsybl.openloadflow.reduction.WardReductionParameters;
+import com.powsybl.openreduction.ReductionEngine;
+import com.powsybl.openreduction.WardReduction;
+import com.powsybl.openreduction.WardReductionParameters;
 
 import java.util.Set;
 

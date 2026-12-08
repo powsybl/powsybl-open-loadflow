@@ -2,9 +2,9 @@
 
 Any simulation performed by PowSyBl Open LoadFlow starts by loading the 
 IIDM Grid Model into PowSyBl Open LoadFlow representation: the `LfNetwork`
-[![Javadoc](https://img.shields.io/badge/-javadoc-blue.svg)](https://javadoc.io/doc/com.powsybl/powsybl-open-loadflow/latest/com/powsybl/openloadflow/network/LfNetwork.html).
+[![Javadoc](https://img.shields.io/badge/-javadoc-blue.svg)](https://javadoc.io/doc/com.powsybl/powsybl-na-network/latest/com/powsybl/na/network/LfNetwork.html).
 
-By providing an `LfNetworkLoaderPostProcessor` [![Javadoc](https://img.shields.io/badge/-javadoc-blue.svg)](https://javadoc.io/doc/com.powsybl/powsybl-open-loadflow/latest/com/powsybl/openloadflow/network/LfNetworkLoaderPostProcessor.html)
+By providing an `LfNetworkLoaderPostProcessor` [![Javadoc](https://img.shields.io/badge/-javadoc-blue.svg)](https://javadoc.io/doc/com.powsybl/powsybl-na-network/latest/com/powsybl/na/network/LfNetworkLoaderPostProcessor.html)
 plug-in, it is possible to further alter the `LfNetwork`. The plug-in is called by PowSyBl Open LoadFlow network loader:
 - at each bus, branch, injection, and area creation
 - and when the `LfNetwork` loading is complete
@@ -17,7 +17,7 @@ Below an example empty post-processor, doing nothing:
 package org.example.powsybl.plugins;
 
 import com.google.auto.service.AutoService;
-import com.powsybl.openloadflow.network.*;
+import com.powsybl.na.network.*;
 
 @AutoService(LfNetworkLoaderPostProcessor.class)
 public class MyLfNetworkLoaderPostProcessor implements LfNetworkLoaderPostProcessor {
@@ -60,7 +60,7 @@ public class MyLfNetworkLoaderPostProcessor implements LfNetworkLoaderPostProces
 ```
 
 For example, if you have a need to copy some extra data from IIDM elements to LfNetwork elements `PropertyBag`
-[![Javadoc](https://img.shields.io/badge/-javadoc-blue.svg)](https://javadoc.io/doc/com.powsybl/powsybl-open-loadflow/latest/com/powsybl/openloadflow/network/PropertyBag.html),
+[![Javadoc](https://img.shields.io/badge/-javadoc-blue.svg)](https://javadoc.io/doc/com.powsybl/powsybl-na-network/latest/com/powsybl/na/network/PropertyBag.html),
 you may proceed as follows:
 
 ```java
