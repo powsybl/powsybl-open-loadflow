@@ -784,4 +784,16 @@ class OpenLoadFlowParametersTest {
         assertEquals(35, op.getMaxNewtonRaphsonIterations());
         assertTrue(op.isNewtonKrylovLineSearch());
     }
+
+    private static List<String> enumNames(Class<? extends Enum<?>> enumClass) {
+        return Arrays.stream(enumClass.getEnumConstants()).map(Enum::name).toList();
+    }
+
+    @Test
+    void testEnumsConsistentWithLfNetworkParameters() {
+        assertEquals(enumNames(OpenLoadFlowParameters.ReactiveRangeCheckMode.class),
+                enumNames(LfNetworkParameters.ReactiveRangeCheckMode.class));
+        assertEquals(enumNames(OpenLoadFlowParameters.FictitiousGeneratorVoltageControlCheckMode.class),
+                enumNames(LfNetworkParameters.FictitiousGeneratorVoltageControlCheckMode.class));
+    }
 }
