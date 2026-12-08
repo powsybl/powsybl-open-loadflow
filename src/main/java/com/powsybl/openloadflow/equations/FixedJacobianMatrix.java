@@ -23,22 +23,28 @@ public class FixedJacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E>
         this.identityMatrixElementIndices = new TIntIntHashMap();
     }
 
-    // Changing status update compared to JacobianMatrix, only variable change can trigger a Status.STRUCTURE_CHANGE
+    // Changing status update compared to JacobianMatrix, only equation index order change can trigger a Status.STRUCTURE_CHANGE
     @Override
     public void onEquationChange(SingleEquation<V, E> equation, ChangeType changeType) {
-        updateStatus(Status.VALUES_AND_ZEROS_INVALID); // instead of STRUCTURE_CHANGE in EquationSystemIndex
+        updateStatus(Status.VALUES_AND_ZEROS_INVALID);
+    }
+
+    @Override
+    public void onVariableChange(Variable<V> variable, ChangeType changeType) {
+        updateStatus(Status.VALUES_AND_ZEROS_INVALID);
     }
 
     @Override
     public void onEquationArrayChange(EquationArray<V, E> equationArray, ChangeType changeType) {
-        updateStatus(Status.VALUES_AND_ZEROS_INVALID); // instead of STRUCTURE_CHANGE in EquationSystemIndex
+        updateStatus(Status.VALUES_AND_ZEROS_INVALID);
     }
 
     @Override
-    public void onEquationIndexOrderChanged() {
-        updateStatus(Status.VALUES_AND_ZEROS_INVALID); // instead of STRUCTURE_CHANGE in EquationSystemIndex
+    public void onEquationTermArrayChange(EquationTermArray<V, E> equationTermArray, int termNum, ChangeType changeType) {
+        updateStatus(Status.VALUES_AND_ZEROS_INVALID);
     }
 
+    @Override
     protected void initDer() {
         Stopwatch stopwatch = Stopwatch.createStarted();
         int rowCount = equationSystem.getIndex().getRowCount();
@@ -50,10 +56,17 @@ public class FixedJacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E>
         for (EquationArray<V, E> eqArray : equationSystem.getEquationArrays()) {
             eqArray.der(null, true, true);
         }
-
         createFixedJacobianMatrix();
         updateDer(true);
-        LOGGER.debug(PERFORMANCE_MARKER, "Fixed Jacobian matrix built in {} us", stopwatch.elapsed(TimeUnit.MICROSECONDS));
+        LOGGER.info(PERFORMANCE_MARKER, "Fixed Jacobian matrix built in {} us", stopwatch.elapsed(TimeUnit.MICROSECONDS));
+    }
+
+    @Override
+    protected void updateDer(boolean termActiveStatusChanged) {
+        for (Variable<V> variable : fixedEquationSystemIndex.getDeactivatedVariables()) {
+            matrix.setQuickAtIndex(identityMatrixElementIndices.get(variable.getRow()), 1);
+        }
+        super.updateDer(termActiveStatusChanged);
     }
 
     // Class used to safely fill a Matrix, in particular for Sparse Matrix, a row should not be added twice in the same column

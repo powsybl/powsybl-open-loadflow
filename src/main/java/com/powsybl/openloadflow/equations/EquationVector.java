@@ -49,7 +49,7 @@ public class EquationVector<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
             throw new IllegalArgumentException("Bad equation vector length: " + array.length);
         }
 
-        Arrays.fill(array, 0); // necessary?
+        Arrays.fill(array, 0); // necessary for fixed Jacobian mode
         for (SingleEquation<V, E> equation : equationSystem.getIndex().getSortedSingleEquationsToSolve()) {
             array[equation.getColumn()] = equation.evalLhs();
         }

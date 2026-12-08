@@ -87,11 +87,17 @@ public final class AcVariablePairing implements VariablePairing<AcVariableType, 
             Variable<AcVariableType> variable = variableSet.getVariable(activeEq.getRight(), variableType(activeEq.getLeft()));
             Set<Pair<AcEquationType, Integer>> alternatives = alternativeEquationsMap.computeIfAbsent(variable, v -> new HashSet<>());
             alternatives.add(activeEq);
-            System.out.println("Paired variable " + variable + " with equation " + activeEq);
+            //System.out.println("Paired variable " + variable + " with equation " + activeEq);
         }
         boolean everyVariableHasOneEquation = alternativeEquationsMap.values().stream().allMatch(s -> s.size() == 1);
         if (!everyVariableHasOneEquation) {
             throw new PowsyblException("Error when pairing variables with equations"); // TO DO more clear error
+        }
+        for (Pair<AcEquationType, Integer> inactiveEq : inactiveEquationInfos) {
+            Variable<AcVariableType> variable = variableSet.getVariable(inactiveEq.getRight(), variableType(inactiveEq.getLeft()));
+            Set<Pair<AcEquationType, Integer>> alternatives = alternativeEquationsMap.get(variable);
+            alternatives.add(inactiveEq);
+            //System.out.println("Paired variable " + variable + " with equation " + inactiveEq);
         }
         pairingValid = true;
     }

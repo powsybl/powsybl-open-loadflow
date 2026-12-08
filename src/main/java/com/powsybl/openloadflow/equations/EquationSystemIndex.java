@@ -185,6 +185,10 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
         addVariables(term.getVariables());
     }
 
+    protected void activateVariable(Variable<V> variable) {
+        // do nothing
+    }
+
     private void addVariables(List<Variable<V>> variables) {
         for (Variable<V> variable : variables) {
             MutableInt variableRefCount = sortedMapVariablesToFindRefCount.get(variable);
@@ -192,6 +196,7 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
                 variableRefCount = new MutableInt(1);
                 sortedMapVariablesToFindRefCount.put(variable, variableRefCount);
                 variablesIndexValid = false;
+                activateVariable(variable);
                 notifyVariableChange(variable, EquationSystemIndexListener.ChangeType.ADDED);
             } else {
                 variableRefCount.increment();
@@ -215,13 +220,17 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
         removeVariables(term.getVariables());
     }
 
+    protected void deactivateVariableRow(Variable<V> variable) {
+        variable.setRow(-1);
+    }
+
     private void removeVariables(List<Variable<V>> variables) {
         for (Variable<V> variable : variables) {
             MutableInt variableRefCount = sortedMapVariablesToFindRefCount.get(variable);
             if (variableRefCount != null) {
                 variableRefCount.decrement();
                 if (variableRefCount.intValue() == 0) {
-                    variable.setRow(-1);
+                    deactivateVariableRow(variable);
                     sortedMapVariablesToFindRefCount.remove(variable);
                     variablesIndexValid = false;
                     notifyVariableChange(variable, EquationSystemIndexListener.ChangeType.REMOVED);
@@ -230,8 +239,12 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
         }
     }
 
-    private void removeEquation(SingleEquation<V, E> equation) {
+    protected void deactivateEquation(SingleEquation<V, E> equation) {
         equation.setColumn(-1);
+    }
+
+    private void removeEquation(SingleEquation<V, E> equation) {
+        deactivateEquation(equation);
         sortedSetSingleEquationsToSolve.remove(equation);
         equationsIndexValid = false;
         for (SingleEquationTerm<V, E> term : equation.getTerms()) {

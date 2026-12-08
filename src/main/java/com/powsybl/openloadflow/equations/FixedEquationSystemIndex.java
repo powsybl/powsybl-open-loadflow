@@ -26,6 +26,8 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
 
     private final Map<Integer, Equation<V, E>> allActiveSortedEquationsMap;
 
+    private final Set<Variable<V>> deactivatedVariables;
+
     protected boolean fixedVariablesIndexValid = false;
 
     protected boolean fixedEquationsIndexValid = false;
@@ -37,6 +39,7 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
         this.variablePairing = variablePairing;
         this.allSortedEquationsMap = new TreeMap<>();
         this.allActiveSortedEquationsMap = new TreeMap<>();
+        this.deactivatedVariables = new HashSet<>();
     }
 
     @Override
@@ -53,6 +56,7 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
     @Override
     protected void updateVariablesToFind() {
         if (!fixedVariablesIndexValid) {
+            deactivatedVariables.clear();
             sortedVariablesToFind = sortedMapVariablesToFindRefCount.keySet().stream().sorted().toList();
             elementCount = equationSystem.getElementCount(variablePairing.getBlockIndexingElementType());
             rowCount = 0;
@@ -75,8 +79,30 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
     }
 
     @Override
+    protected void deactivateEquation(SingleEquation<V, E> equation) {
+        // do nothing (overrides equation column resetting of EquationSystemIndex)
+    }
+
+    @Override
+    protected void activateVariable(Variable<V> variable) {
+        deactivatedVariables.remove(variable);
+    }
+
+    @Override
+    protected void deactivateVariableRow(Variable<V> variable) {
+        // overrides variable row resetting of EquationSystemIndex
+        deactivatedVariables.add(variable);
+    }
+
+    public Set<Variable<V>> getDeactivatedVariables() {
+        return deactivatedVariables;
+    }
+
+    @Override
     protected void updateEquationsToSolve() {
+        sortedSingleEquationsToSolve = sortedSetSingleEquationsToSolve.stream().toList();
         if (!fixedEquationsIndexValid) {
+            sortedEquationArraysToSolve = equationSystem.getEquationArrays().stream().toList();
             sortedSingleEquationsToSolve = sortedSetSingleEquationsToSolve.stream().toList();
             allSortedEquationsMap.clear();
             columnCount = 0;

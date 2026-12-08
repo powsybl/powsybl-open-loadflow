@@ -9,6 +9,7 @@ package com.powsybl.openloadflow.equations;
 
 import com.powsybl.openloadflow.network.*;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
@@ -119,6 +120,7 @@ public class TargetVector<V extends Enum<V> & Quantity, E extends Enum<E> & Quan
 
     @Override
     protected void updateArray(double[] array) {
+        Arrays.fill(array, 0); // necessary for fixed Jacobian mode
         List<SingleEquation<V, E>> sortedEquationsToSolve = equationSystem.getIndex().getSortedSingleEquationsToSolve();
         for (SingleEquation<V, E> equation : sortedEquationsToSolve) {
             initializer.initialize(equation, network, array);
