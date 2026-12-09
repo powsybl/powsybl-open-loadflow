@@ -12,7 +12,7 @@ import com.powsybl.na.equations.ac.*;
 import com.powsybl.na.network.*;
 
 /**
- * @author Geoffroy Jamgotchian <geoffroy.jamgotchian at rte-france.com>
+ * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
  */
 public class AcVectorizedEquationSystemCreator extends AcEquationSystemCreator {
 

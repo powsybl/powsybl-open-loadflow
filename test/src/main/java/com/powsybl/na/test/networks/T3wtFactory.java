@@ -12,6 +12,7 @@ import com.powsybl.iidm.network.regulation.RegulationMode;
 
 /**
  * @author Gael Macherel {@literal <gael.macherel at artelys.com>}
+ * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
  */
 public class T3wtFactory extends AbstractLoadFlowNetworkFactory {
 
@@ -26,8 +27,6 @@ public class T3wtFactory extends AbstractLoadFlowNetworkFactory {
      *         b3
      *         |
      *         sc3
-     *
- * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
      */
     public static Network create() {
         Network network = Network.create("vsc", "test");

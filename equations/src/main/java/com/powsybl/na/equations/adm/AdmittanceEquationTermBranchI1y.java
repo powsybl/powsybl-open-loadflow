@@ -15,8 +15,8 @@ import com.powsybl.na.network.LfBus;
 /**
  * i1y = (b1 + b12) * v1x + (g1 + g12) * v1y - b12 * v2x - g12 * v2y
  *
- * @author Jean-Baptiste Heyberger <jbheyberger at gmail.com>
- * @author Geoffroy Jamgotchian <geoffroy.jamgotchian at rte-france.com>
+ * @author Jean-Baptiste Heyberger {@literal <jbheyberger at gmail.com>}
+ * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
  */
 public class AdmittanceEquationTermBranchI1y extends AbstractAdmittanceEquationTerm {
 

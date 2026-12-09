@@ -438,7 +438,7 @@ public class AcDcNetworkFactory extends AbstractLoadFlowNetworkFactory {
 
     /**
      * ACDC test case.
-     * <pre>
+     * <pre>{@code
      * g1       ld2                                 ld5
      * |         |                                   |
      * b1 -------b2conv23-dn3============dn4-conv45-b5
@@ -446,7 +446,7 @@ public class AcDcNetworkFactory extends AbstractLoadFlowNetworkFactory {
      *           |                                   |
      *           |                                   |
      *           |l25--------------------------------
-     * </pre>
+     * }</pre>
      */
     public static Network createAcDcNetworkTwoParallelDcLines() {
         Network network = AcDcNetworkFactory.createBaseNetwork();
