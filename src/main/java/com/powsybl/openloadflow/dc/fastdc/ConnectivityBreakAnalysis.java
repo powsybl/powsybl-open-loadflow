@@ -127,13 +127,27 @@ public final class ConnectivityBreakAnalysis {
                                                    List<ConnectivityAnalysisResult> connectivityBreakingAnalysisResults,
                                                    DenseMatrix contingenciesStates,
                                                    Map<String, ComputedContingencyElement> contingencyElementByBranch,
-                                                   HvdcElements hvdcElements) {
+                                                   HvdcElements hvdcElements,
+                                                   List<ComputedContingencyElement> permanentElements) {
+
+        public ConnectivityBreakAnalysisResults(List<ConnectivityAnalysisResult> nonBreakingConnectivityAnalysisResults,
+                                                List<ConnectivityAnalysisResult> connectivityBreakingAnalysisResults,
+                                                DenseMatrix contingenciesStates,
+                                                Map<String, ComputedContingencyElement> contingencyElementByBranch,
+                                                HvdcElements hvdcElements) {
+            this(nonBreakingConnectivityAnalysisResults, connectivityBreakingAnalysisResults, contingenciesStates, contingencyElementByBranch, hvdcElements, Collections.emptyList());
+        }
     }
 
     private ConnectivityBreakAnalysis() {
     }
 
-    private record States(DenseMatrix contingencyStates, DenseMatrix actionStates, HvdcElements hvdcElements) {
+    /**
+     * @param permanentElements the permanent contingency branches: they are closed in the equation system and open in the
+     *                          network, so the flow which goes through them is a flow which goes nowhere
+     */
+    private record States(DenseMatrix contingencyStates, DenseMatrix actionStates, HvdcElements hvdcElements,
+                          List<ComputedContingencyElement> permanentElements) {
     }
 
     /**
@@ -176,12 +190,13 @@ public final class ConnectivityBreakAnalysis {
     }
 
     private static void detectPotentialConnectivityBreak(LfNetwork lfNetwork, DenseMatrix contingencyStates, HvdcElements hvdcElements,
+                                                         List<ComputedContingencyElement> permanentElements,
                                                          List<PropagatedContingency> contingencies,
                                                          Map<String, ComputedContingencyElement> contingencyElementByBranch,
                                                          List<ConnectivityAnalysisResult> nonBreakingConnectivityAnalysisResults,
                                                          List<PropagatedContingency> potentiallyBreakingConnectivityContingencies) {
         for (PropagatedContingency contingency : contingencies) {
-            if (isConnectivityPotentiallyModifiedByContingencyAndOperatorStrategy(lfNetwork, new States(contingencyStates, DenseMatrix.EMPTY, hvdcElements), contingency, contingencyElementByBranch,
+            if (isConnectivityPotentiallyModifiedByContingencyAndOperatorStrategy(lfNetwork, new States(contingencyStates, DenseMatrix.EMPTY, hvdcElements, permanentElements), contingency, contingencyElementByBranch,
                     Collections.emptyList(), Collections.emptyMap())) { // connectivity broken
                 potentiallyBreakingConnectivityContingencies.add(contingency);
             } else {
@@ -212,20 +227,24 @@ public final class ConnectivityBreakAnalysis {
                 .flatMap(Collection::stream)
                 .filter(actionElement -> actionElement instanceof ComputedSwitchBranchElement computedSwitchBranchElement && !computedSwitchBranchElement.isEnabled())
                 .toList();
-        return isGroupOfElementsBreakingConnectivity(states.contingencyStates(), contingencyElements, states.actionStates(), actionElements, states.hvdcElements());
+        return isGroupOfElementsBreakingConnectivity(states.contingencyStates(), contingencyElements, states.actionStates(), actionElements, states.hvdcElements(),
+                states.permanentElements());
     }
 
     private static boolean isGroupOfElementsBreakingConnectivity(DenseMatrix contingenciesStates,
                                                                  List<ComputedContingencyElement> contingencyElements,
                                                                  DenseMatrix actionStates, List<ComputedElement> actionElements,
-                                                                 HvdcElements hvdcElements) {
+                                                                 HvdcElements hvdcElements, List<ComputedContingencyElement> permanentElements) {
         // use a sensitivity-criterion to detect the loss of connectivity after a contingency
         // we consider a +1 -1 on a line, and we observe the sensitivity of these injections on the other contingency elements
         // if the sum of the sensitivities (in absolute value) is 1, it means that all the flow is going through the lines with a non-zero sensitivity
         // thus, losing these lines will lose the connectivity
         // the HVDC AC emulation droop couplings are observed too, as they are not edges of the AC connectivity graph
         List<ComputedElement> computedElements = Stream.concat(contingencyElements.stream(), actionElements.stream()).toList();
-        List<ComputedElement> observedElements = Stream.concat(computedElements.stream(), hvdcElements.elements().stream()).toList();
+        // the permanent contingency branches are observed too: they are open in the network, so a group of branches which
+        // cuts the network with them does break the connectivity
+        List<ComputedElement> observedElements = Stream.concat(Stream.concat(computedElements.stream(), hvdcElements.elements().stream()),
+                permanentElements.stream().filter(permanentElement -> !computedElements.contains(permanentElement))).toList();
         for (ComputedElement element : computedElements) {
             double sum = 0d;
             DenseMatrix elementMatrix = element instanceof ComputedContingencyElement ? contingenciesStates : actionStates;
@@ -401,7 +420,11 @@ public final class ConnectivityBreakAnalysis {
         // connectivity and other contingencies that potentially break connectivity
         LOGGER.info("Running sensitivity based connectivity analysis...");
         Stopwatch stopwatch = Stopwatch.createStarted();
-        detectPotentialConnectivityBreak(loadFlowContext.getNetwork(), contingenciesStates, hvdcElements, contingencies, contingencyElementByBranch,
+        List<ComputedContingencyElement> permanentElements = permanentContingencyBranchIds.stream()
+                .map(contingencyElementByBranch::get)
+                .filter(Objects::nonNull)
+                .toList();
+        detectPotentialConnectivityBreak(loadFlowContext.getNetwork(), contingenciesStates, hvdcElements, permanentElements, contingencies, contingencyElementByBranch,
                 nonBreakingConnectivityAnalysisResults, potentiallyBreakingConnectivityContingencies);
         stopwatch.stop();
         LOGGER.info("Sensitivity based connectivity analysis done in {} ms, {} contingencies do not break connectivity, {} contingencies potentially break connectivity",
@@ -423,7 +446,7 @@ public final class ConnectivityBreakAnalysis {
                 stopwatch.elapsed(TimeUnit.MILLISECONDS), nonBreakingConnectivityAnalysisResults.size(), connectivityBreakingAnalysisResults.size());
 
         return new ConnectivityBreakAnalysisResults(nonBreakingConnectivityAnalysisResults, connectivityBreakingAnalysisResults, contingenciesStates, contingencyElementByBranch,
-                hvdcElements);
+                hvdcElements, permanentElements);
     }
 
     /**
@@ -449,6 +472,22 @@ public final class ConnectivityBreakAnalysis {
                                                                                                                      LfOperatorStrategy operatorStrategy,
                                                                                                                      Map<LfAction, List<ComputedElement>> actionElementsIndexByLfAction,
                                                                                                                      DenseMatrix actionsStates) {
+        return processPostContingencyAndPostOperatorStrategyConnectivityAnalysisResult(loadFlowContext, postContingencyConnectivityAnalysisResult,
+                contingencyElementByBranch, contingenciesStates, hvdcElements, Collections.emptyList(), operatorStrategy, actionElementsIndexByLfAction, actionsStates);
+    }
+
+    /**
+     * @param permanentElements the permanent contingency branches (closed in the equation system, open in the network)
+     */
+    public static ConnectivityAnalysisResult processPostContingencyAndPostOperatorStrategyConnectivityAnalysisResult(DcLoadFlowContext loadFlowContext,
+                                                                                                                     ConnectivityAnalysisResult postContingencyConnectivityAnalysisResult,
+                                                                                                                     Map<String, ComputedContingencyElement> contingencyElementByBranch,
+                                                                                                                     DenseMatrix contingenciesStates,
+                                                                                                                     HvdcElements hvdcElements,
+                                                                                                                     List<ComputedContingencyElement> permanentElements,
+                                                                                                                     LfOperatorStrategy operatorStrategy,
+                                                                                                                     Map<LfAction, List<ComputedElement>> actionElementsIndexByLfAction,
+                                                                                                                     DenseMatrix actionsStates) {
         Objects.requireNonNull(loadFlowContext);
         Objects.requireNonNull(postContingencyConnectivityAnalysisResult);
         Objects.requireNonNull(contingencyElementByBranch);
@@ -467,7 +506,8 @@ public final class ConnectivityBreakAnalysis {
 
         // verify if the connectivity is potentially modified, and returns post contingency connectivity result if this is not the case
         boolean isConnectivityPotentiallyModified = isConnectivityPotentiallyModifiedByContingencyAndOperatorStrategy(lfNetwork,
-                new States(contingenciesStates, actionsStates, hvdcElements), contingency, contingencyElementByBranch, operatorStrategy.getActions(), actionElementsIndexByLfAction);
+                new States(contingenciesStates, actionsStates, hvdcElements, permanentElements), contingency, contingencyElementByBranch, operatorStrategy.getActions(),
+                actionElementsIndexByLfAction);
         if (!isConnectivityPotentiallyModified) {
             return postContingencyConnectivityAnalysisResult.withOperatorStrategy(operatorStrategy);
         }

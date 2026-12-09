@@ -228,10 +228,12 @@ public class OpenSensitivityAnalysisProvider implements SensitivityAnalysisProvi
         }
 
         GraphConnectivityFactory<LfBus, LfBranch> selectedConnectivityFactory;
-        if (operatorStrategies.isEmpty()) {
+        if (operatorStrategies.isEmpty() && actions.isEmpty()) {
             selectedConnectivityFactory = connectivityFactory;
         } else {
-            LOGGER.warn("Naive (and slow!!!) connectivity algorithm has been selected because at least one operator strategy is configured");
+            // with actions, even unused, switches and branches which are open may be kept closed in the LF network and
+            // opened as permanent contingencies: the connectivity needs several levels of temporary changes
+            LOGGER.warn("Naive (and slow!!!) connectivity algorithm has been selected because at least one operator strategy or action is configured");
             selectedConnectivityFactory = new NaiveGraphConnectivityFactory<>(LfBus::getNum);
         }
 

@@ -1194,6 +1194,62 @@ class DcSensitivityAnalysisActionsTest extends AbstractSensitivityAnalysisTest {
         assertEquals(300d, result.getFunctionReferenceValue(new SensitivityState(null, "close both ends"), "L2", SensitivityFunctionType.BRANCH_ACTIVE_POWER_1), LoadFlowAssert.DELTA_POWER);
     }
 
+    /**
+     * An open coupler with an action closing it: the LF network is built with the coupler closed, and it is opened as a
+     * permanent contingency. A contingency which splits the network only because the coupler is open must be seen as
+     * such: the connectivity analysis was done as if the coupler were closed, and the flows after this contingency were
+     * the ones of a network in one piece.
+     */
+    @Test
+    void testContingencySplittingTheNetworkBecauseOfAnOpenClosableSwitch() {
+        Network network = NodeBreakerNetworkFactory.create();
+        // the generator and L2 are on one busbar section, L1 on the other one
+        network.getSwitch("C").setOpen(true);
+        runDcLf(network);
+
+        SensitivityAnalysisParameters sensiParameters = createParameters(true, "VL2_0", true)
+                .setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.CONTINGENCIES_AND_OPERATOR_STRATEGIES);
+        List<SensitivityFactor> factors = createFactorMatrix(List.of(network.getGenerator("G")),
+                network.getBranchStream().toList());
+        // the loss of L2 separates the generator from the load
+        List<Contingency> contingencies = List.of(new Contingency("L2", new BranchContingency("L2")), new Contingency("L1", new BranchContingency("L1")));
+
+        SensitivityAnalysisResult expectedResult = sensiRunner.run(network, factors, new SensitivityAnalysisRunParameters()
+                .setContingencies(contingencies)
+                .setParameters(sensiParameters));
+
+        // the action is declared but not used
+        List<Action> actions = List.of(new SwitchAction("close C", "C", false));
+        SensitivityAnalysisResult result = sensiRunner.run(network, factors, new SensitivityAnalysisRunParameters()
+                .setContingencies(contingencies)
+                .setParameters(sensiParameters)
+                .setActions(actions));
+        for (SensitivityState state : List.of(SensitivityState.PRE_CONTINGENCY, SensitivityState.postContingency("L2"), SensitivityState.postContingency("L1"))) {
+            for (String branchId : List.of("L1", "L2")) {
+                double expectedFlow = expectedResult.getFunctionReferenceValue(state, branchId, SensitivityFunctionType.BRANCH_ACTIVE_POWER_1);
+                double flow = result.getFunctionReferenceValue(state, branchId, SensitivityFunctionType.BRANCH_ACTIVE_POWER_1);
+                if (Double.isNaN(expectedFlow)) {
+                    assertTrue(Double.isNaN(flow) || Math.abs(flow) < LoadFlowAssert.DELTA_POWER, state + " " + branchId + ": " + flow);
+                } else {
+                    assertEquals(expectedFlow, flow, LoadFlowAssert.DELTA_POWER, state + " " + branchId);
+                }
+            }
+        }
+        // no flow on L1 once L2 is lost: the generator is not connected to it
+        assertEquals(0, result.getFunctionReferenceValue(SensitivityState.postContingency("L2"), "L1", SensitivityFunctionType.BRANCH_ACTIVE_POWER_1), LoadFlowAssert.DELTA_POWER);
+
+        // closing the coupler after the loss of L2 puts the generator back on L1
+        List<OperatorStrategy> operatorStrategies = List.of(new OperatorStrategy("close C after L2",
+                ContingencyContext.specificContingency("L2"), new TrueCondition(), List.of("close C")));
+        result = sensiRunner.run(network, factors, new SensitivityAnalysisRunParameters()
+                .setContingencies(contingencies)
+                .setParameters(sensiParameters)
+                .setOperatorStrategies(operatorStrategies)
+                .setActions(actions));
+        assertEquals(0, result.getFunctionReferenceValue(SensitivityState.postContingency("L2"), "L1", SensitivityFunctionType.BRANCH_ACTIVE_POWER_1), LoadFlowAssert.DELTA_POWER);
+        assertEquals(600d, result.getFunctionReferenceValue(new SensitivityState("L2", "close C after L2"), "L1", SensitivityFunctionType.BRANCH_ACTIVE_POWER_1), LoadFlowAssert.DELTA_POWER);
+    }
+
     @Test
     void testPreventiveAction() {
         Network network = NodeBreakerNetworkFactory.create();

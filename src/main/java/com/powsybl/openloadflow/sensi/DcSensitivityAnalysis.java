@@ -789,7 +789,9 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
 
             // as we are processing a contingency with connectivity break, we have to reset active power flow of a hvdc line
             // if one bus of the line is lost.
-            for (LfHvdc hvdc : loadFlowContext.getNetwork().getHvdcs()) {
+            // (there is no contingency when the connectivity is broken by an operator strategy of the base case, only seen
+            // as such since the permanent contingency branches are open in the connectivity)
+            for (LfHvdc hvdc : contingency != null ? loadFlowContext.getNetwork().getHvdcs() : Collections.<LfHvdc>emptyList()) {
                 if (Networks.isIsolatedBusForHvdc(hvdc.getBus1(), disabledBuses) ^ Networks.isIsolatedBusForHvdc(hvdc.getBus2(), disabledBuses)) {
                     contingency.getGeneratorIdsToLose().add(hvdc.getConverterStation1().getId());
                     contingency.getGeneratorIdsToLose().add(hvdc.getConverterStation2().getId());
@@ -984,16 +986,19 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
         if (permanentContingencyBranchIds.stream().noneMatch(actionEnabledBranchIds::contains)) {
             return permanentlyIsolatedBuses;
         }
+        // the permanent contingency branches are open in the connectivity during the whole analysis: the ones the actions
+        // reconnect are closed again
         var connectivity = lfNetwork.getConnectivity();
         connectivity.startTemporaryChanges();
         try {
-            // keep the permanent branches reconnected by actions closed, remove only the ones that stay open
             permanentContingencyBranchIds.stream()
-                    .filter(id -> !actionEnabledBranchIds.contains(id))
+                    .filter(actionEnabledBranchIds::contains)
                     .map(lfNetwork::getBranchById)
-                    .filter(Objects::nonNull)
-                    .forEach(connectivity::removeEdge);
-            return new HashSet<>(connectivity.getVerticesRemovedFromMainComponent());
+                    .filter(branch -> branch != null && branch.getBus1() != null && branch.getBus2() != null)
+                    .forEach(branch -> connectivity.addEdge(branch.getBus1(), branch.getBus2(), branch));
+            Set<LfBus> stillIsolatedBuses = new HashSet<>(permanentlyIsolatedBuses);
+            stillIsolatedBuses.removeAll(connectivity.getVerticesAddedToMainComponent());
+            return stillIsolatedBuses;
         } finally {
             connectivity.undoTemporaryChanges();
         }
@@ -1072,9 +1077,20 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
         return group;
     }
 
-    private static Set<LfBus> computePermanentlyIsolatedBuses(LfNetwork lfNetwork, List<String> permanentContingencyBranchIds) {
+    /**
+     * The permanent contingency branches (which are open in the network, and only kept in the LF network because an action
+     * may close them) are open in the connectivity of the LF network during the whole analysis: the buses they isolate, the
+     * contingencies which split the network and the actions which put it back together are found on the real topology.
+     */
+    private void analyseNetwork(Network network, List<Contingency> contingencies, List<SensitivityVariableSet> variableSets,
+            SensitivityFactorReader factorReader, SensitivityResultWriter resultWriter, ReportNode sensiReportNode,
+            LfNetwork lfNetwork, List<PropagatedContingency> propagatedContingencies, List<Action> actions,
+            List<OperatorStrategy> operatorStrategies, boolean breakers, DcLoadFlowContext loadFlowContext,
+            LoadFlowParameters lfParameters, OpenLoadFlowParameters lfParametersExt, List<String> permanentContingencyBranchIds) {
         if (permanentContingencyBranchIds.isEmpty()) {
-            return Collections.emptySet();
+            analyseNetwork(network, contingencies, variableSets, factorReader, resultWriter, sensiReportNode, lfNetwork, propagatedContingencies, actions,
+                    operatorStrategies, breakers, loadFlowContext, lfParameters, lfParametersExt, permanentContingencyBranchIds, Collections.emptySet());
+            return;
         }
         var connectivity = lfNetwork.getConnectivity();
         connectivity.startTemporaryChanges();
@@ -1083,17 +1099,23 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
                     .map(lfNetwork::getBranchById)
                     .filter(Objects::nonNull)
                     .forEach(connectivity::removeEdge);
-            return new HashSet<>(connectivity.getVerticesRemovedFromMainComponent());
+            Set<LfBus> permanentlyIsolatedBuses = new HashSet<>(connectivity.getVerticesRemovedFromMainComponent());
+            analyseNetwork(network, contingencies, variableSets, factorReader, resultWriter, sensiReportNode, lfNetwork, propagatedContingencies, actions,
+                    operatorStrategies, breakers, loadFlowContext, lfParameters, lfParametersExt, permanentContingencyBranchIds, permanentlyIsolatedBuses);
         } finally {
             connectivity.undoTemporaryChanges();
         }
     }
 
+    /**
+     * @param permanentlyIsolatedBuses the buses which are isolated because the permanent contingency branches are open
+     */
     private void analyseNetwork(Network network, List<Contingency> contingencies, List<SensitivityVariableSet> variableSets,
             SensitivityFactorReader factorReader, SensitivityResultWriter resultWriter, ReportNode sensiReportNode,
             LfNetwork lfNetwork, List<PropagatedContingency> propagatedContingencies, List<Action> actions,
             List<OperatorStrategy> operatorStrategies, boolean breakers, DcLoadFlowContext loadFlowContext,
-            LoadFlowParameters lfParameters, OpenLoadFlowParameters lfParametersExt, List<String> permanentContingencyBranchIds) {
+            LoadFlowParameters lfParameters, OpenLoadFlowParameters lfParametersExt, List<String> permanentContingencyBranchIds,
+            Set<LfBus> permanentlyIsolatedBuses) {
         Stopwatch stopwatch = Stopwatch.createStarted();
 
         cleanContingencies(lfNetwork, propagatedContingencies);
@@ -1145,8 +1167,6 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
             .filter(factor -> factor.getStatus() == LfSensitivityFactor.Status.VALID)
             .collect(Collectors.toList()));
 
-        // compute buses that are permanently isolated due to disconnected reconnectable branches
-        Set<LfBus> permanentlyIsolatedBuses = computePermanentlyIsolatedBuses(lfNetwork, permanentContingencyBranchIds);
 
         // compute the participation for each injection factor (+1 on the injection and then -participation factor on all
         // buses that contain elements participating to slack distribution)
@@ -1284,6 +1304,7 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
                             connectivityBreakAnalysisResults.contingencyElementByBranch(),
                             connectivityBreakAnalysisResults.contingenciesStates(),
                             connectivityBreakAnalysisResults.hvdcElements(),
+                            connectivityBreakAnalysisResults.permanentElements(),
                             lfOperatorStrategy,
                             actionElementsIndexByLfAction,
                             actionsStates);
@@ -1343,6 +1364,7 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
                     connectivityBreakAnalysisResults.contingencyElementByBranch(),
                     connectivityBreakAnalysisResults.contingenciesStates(),
                     connectivityBreakAnalysisResults.hvdcElements(),
+                    connectivityBreakAnalysisResults.permanentElements(),
                     lfOperatorStrategy,
                     actionElementsIndexByLfAction,
                     actionsStates);
