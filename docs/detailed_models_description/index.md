@@ -8,5 +8,6 @@ maxdepth: 2
 hidden: true
 ---
 equations.md
+voltage_initialization.md
 outerloops.md
 ```
