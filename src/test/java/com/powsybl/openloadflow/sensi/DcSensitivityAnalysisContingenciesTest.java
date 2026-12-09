@@ -269,6 +269,68 @@ class DcSensitivityAnalysisContingenciesTest extends AbstractSensitivityAnalysis
         assertEquals(0d, result.getBranchFlow1SensitivityValue("l23+l34", "g2", "l13", SensitivityVariableType.INJECTION_ACTIVE_POWER), LoadFlowAssert.DELTA_POWER);
     }
 
+    /**
+     * When the slack is distributed on loads, the flow states of the contingencies which lose buses are computed from the
+     * injections of the base network, without running the slack distribution on the LF network: same results.
+     */
+    @Test
+    void testFlowStatesOfContingenciesLosingBuses() {
+        Network network = ConnectedComponentNetworkFactory.createTwoComponentWithGeneratorAndLoad();
+        runDcLf(network);
+
+        SensitivityAnalysisParameters sensiParameters = createParameters(true, "b1_vl_0", true);
+        sensiParameters.getLoadFlowParameters().setBalanceType(LoadFlowParameters.BalanceType.PROPORTIONAL_TO_LOAD);
+
+        // l34 is the only link between the two components: each contingency which contains it loses three buses, among
+        // which loads and a generator
+        List<Contingency> contingencies = new ArrayList<>();
+        network.getBranchStream().forEach(branch -> contingencies.add(new Contingency(branch.getId(), new BranchContingency(branch.getId()))));
+        contingencies.add(new Contingency("l34+l12", new BranchContingency("l34"), new BranchContingency("l12")));
+        contingencies.add(new Contingency("l45+l46", new BranchContingency("l45"), new BranchContingency("l46")));
+        contingencies.add(new Contingency("l45+l56", new BranchContingency("l45"), new BranchContingency("l56")));
+
+        List<SensitivityFactor> factors = createFactorMatrix(network.getGeneratorStream().collect(Collectors.toList()),
+                                                             network.getBranchStream().collect(Collectors.toList()));
+
+        SensitivityAnalysisRunParameters runParameters = new SensitivityAnalysisRunParameters()
+                .setContingencies(contingencies)
+                .setParameters(sensiParameters);
+        SensitivityAnalysisResult result = sensiRunner.run(network, factors, runParameters);
+        SensitivityAnalysisResult expectedResult;
+        DcSensitivityAnalysis.flowStatesSuperposition = false;
+        try {
+            expectedResult = sensiRunner.run(network, factors, runParameters);
+        } finally {
+            DcSensitivityAnalysis.flowStatesSuperposition = true;
+        }
+
+        int comparedFlows = 0;
+        int statesWithLostFlows = 0;
+        for (Contingency contingency : contingencies) {
+            SensitivityState state = SensitivityState.postContingency(contingency.getId());
+            assertSame(expectedResult.getStateStatus(state), result.getStateStatus(state), contingency.getId());
+            boolean lostFlow = false;
+            for (Branch<?> branch : network.getBranches()) {
+                double expectedFlow = expectedResult.getFunctionReferenceValue(state, branch.getId(), SensitivityFunctionType.BRANCH_ACTIVE_POWER_1);
+                double flow = result.getFunctionReferenceValue(state, branch.getId(), SensitivityFunctionType.BRANCH_ACTIVE_POWER_1);
+                assertEquals(expectedFlow, flow, 1e-9, contingency.getId() + " " + branch.getId());
+                for (String generatorId : List.of("g2", "g6")) {
+                    assertEquals(expectedResult.getSensitivityValue(state, generatorId, branch.getId(), SensitivityFunctionType.BRANCH_ACTIVE_POWER_1, SensitivityVariableType.INJECTION_ACTIVE_POWER),
+                            result.getSensitivityValue(state, generatorId, branch.getId(), SensitivityFunctionType.BRANCH_ACTIVE_POWER_1, SensitivityVariableType.INJECTION_ACTIVE_POWER),
+                            1e-9, contingency.getId() + " " + generatorId + " " + branch.getId());
+                }
+                comparedFlows++;
+                lostFlow |= Double.isNaN(flow) && !contingency.getElements().stream().anyMatch(element -> element.getId().equals(branch.getId()));
+            }
+            if (lostFlow) {
+                statesWithLostFlows++;
+            }
+        }
+        assertTrue(comparedFlows >= 70);
+        // some contingencies do lose more branches than their own ones
+        assertTrue(statesWithLostFlows >= 3, "states with lost flows: " + statesWithLostFlows);
+    }
+
     @Test
     void testConnectivityLossOnSingleLine() {
         Network network = ConnectedComponentNetworkFactory.createTwoComponentWithGeneratorAndLoad();

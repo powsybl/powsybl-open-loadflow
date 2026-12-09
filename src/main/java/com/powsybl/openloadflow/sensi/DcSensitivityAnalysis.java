@@ -39,6 +39,7 @@ import com.powsybl.openloadflow.network.impl.LfNetworkList;
 import com.powsybl.openloadflow.network.impl.Networks;
 import com.powsybl.openloadflow.network.impl.PropagatedContingency;
 import com.powsybl.openloadflow.network.impl.PropagatedContingencyCreationParameters;
+import com.powsybl.openloadflow.network.util.ActivePowerDistribution;
 import com.powsybl.openloadflow.network.util.ParticipatingElement;
 import com.powsybl.openloadflow.network.util.PreviousValueVoltageInitializer;
 import com.powsybl.openloadflow.network.util.UniformValueVoltageInitializer;
@@ -143,9 +144,80 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
     // states for a target of 1 (radian for a phase shift, per unit for an injection), by column of the target vector
     private final Map<Integer, double[]> unitTargetStates = new HashMap<>();
 
+    /**
+     * The injections of the base network, before any slack distribution: with them, the target vector of the states which
+     * lose buses is computed without modifying the LF network, when the slack is distributed on loads.
+     *
+     * @param targetVectorTemplate a target vector of the base network, for the values which are not bus injections
+     * @param busTargets           target P of the buses, by bus num
+     * @param busParticipations    participation of the loads of the buses to the slack distribution, weighted as in the
+     *                             target P of the bus, by bus num
+     * @param busColumns           column of the target P equation of the buses in the target vector, by bus num (-1 if
+     *                             it has none or if it is not active)
+     */
+    private record BaseInjections(double[] targetVectorTemplate, double[] busTargets, double[] busParticipations, int[] busColumns) {
+
+        static BaseInjections create(DcLoadFlowContext loadFlowContext, List<ParticipatingElement> participatingElements, double[] targetVectorTemplate) {
+            LfNetwork lfNetwork = loadFlowContext.getNetwork();
+            int busCount = lfNetwork.getBuses().size();
+            double[] busTargets = new double[busCount];
+            double[] busParticipations = new double[busCount];
+            int[] busColumns = new int[busCount];
+            for (LfBus bus : lfNetwork.getBuses()) {
+                busTargets[bus.getNum()] = bus.getTargetP();
+                busColumns[bus.getNum()] = loadFlowContext.getEquationSystem().getEquation(bus.getNum(), DcEquationType.BUS_TARGET_P)
+                        .filter(Equation::isActive)
+                        .map(Equation::getColumn)
+                        .orElse(-1);
+            }
+            for (ParticipatingElement participatingElement : participatingElements) {
+                if (participatingElement.getElement() instanceof LfLoad load && participatingElement.getLfBus() != null) {
+                    busParticipations[participatingElement.getLfBus().getNum()] += participatingElement.getFactor()
+                            * load.getLoadModel().flatMap(loadModel -> loadModel.getExpTermP(0).map(LfLoadModel.ExpTerm::c)).orElse(1d);
+                }
+            }
+            return new BaseInjections(targetVectorTemplate, busTargets, busParticipations, busColumns);
+        }
+
+        /**
+         * The target vector once the given buses are lost: their injections are removed, and the mismatch of the remaining
+         * ones is distributed on the remaining participating loads. Null if no load participates any more.
+         */
+        double[] computeTargetVector(LfNetwork lfNetwork, Set<LfBus> disabledBuses) {
+            double mismatch = 0;
+            double participationSum = 0;
+            for (LfBus bus : lfNetwork.getBuses()) {
+                if (!bus.isDisabled() && !disabledBuses.contains(bus)) {
+                    mismatch -= busTargets[bus.getNum()];
+                    participationSum += busParticipations[bus.getNum()];
+                }
+            }
+            boolean distributed = Math.abs(mismatch) > ActivePowerDistribution.P_RESIDUE_EPS;
+            if (distributed && participationSum == 0) {
+                return null;
+            }
+            double[] targetVector = targetVectorTemplate.clone();
+            for (LfBus bus : lfNetwork.getBuses()) {
+                int column = busColumns[bus.getNum()];
+                if (column >= 0) {
+                    targetVector[column] = bus.isDisabled() || disabledBuses.contains(bus) ? 0
+                            : busTargets[bus.getNum()] + (distributed ? mismatch * busParticipations[bus.getNum()] / participationSum : 0);
+                }
+            }
+            return targetVector;
+        }
+    }
+
+    // injections of the base network of the LF network which is analysed, if the slack is distributed on loads
+    private BaseInjections baseInjectionsData;
+
+    private boolean baseInjectionsDataToCreate;
+
     private void resetFlowStatesCaches() {
         referenceFlowStatesCache.clear();
         unitTargetStates.clear();
+        baseInjectionsData = null;
+        baseInjectionsDataToCreate = true;
     }
 
     /**
@@ -171,8 +243,24 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
         ReferenceFlowStatesKey key = new ReferenceFlowStatesKey(disabledNetwork.getBuses(), disabledNetwork.getHvdcs());
         ReferenceFlowStates reference = referenceFlowStatesCache.get(key);
         if (reference == null) {
-            DisabledNetwork disabledNetworkWithoutBranches = new DisabledNetwork(disabledNetwork.getBuses(), Collections.emptySet(), disabledNetwork.getHvdcs());
-            double[] targetVector = computeTargetVector(loadFlowContext, participatingElements, disabledNetworkWithoutBranches, Collections.emptyList());
+            // when the slack is distributed on loads, the target vector is computed from the injections of the base
+            // network, without modifying the LF network: the mismatch of the remaining buses is distributed on their loads
+            double[] targetVector = baseInjectionsData != null && disabledNetwork.getHvdcs().isEmpty()
+                    ? baseInjectionsData.computeTargetVector(loadFlowContext.getNetwork(), disabledNetwork.getBuses())
+                    : null;
+            if (targetVector == null) {
+                DisabledNetwork disabledNetworkWithoutBranches = new DisabledNetwork(disabledNetwork.getBuses(), Collections.emptySet(), disabledNetwork.getHvdcs());
+                targetVector = computeTargetVector(loadFlowContext, participatingElements, disabledNetworkWithoutBranches, Collections.emptyList());
+                if (baseInjectionsDataToCreate) {
+                    // first reference of the analysis: the LF network is the base one, and the participating elements too
+                    baseInjectionsDataToCreate = false;
+                    DcLoadFlowParameters parameters = loadFlowContext.getParameters();
+                    if (parameters.isDistributedSlack() && parameters.getBalanceType() == LoadFlowParameters.BalanceType.PROPORTIONAL_TO_LOAD
+                            && loadFlowContext.getNetwork().getSynchronousNetworks().getFirst().getSlackBuses().size() == 1) {
+                        baseInjectionsData = BaseInjections.create(loadFlowContext, participatingElements, targetVector);
+                    }
+                }
+            }
             double[] states = targetVector.clone();
             WoodburyEngine.solveDc(states, loadFlowContext, reportNode);
             reference = new ReferenceFlowStates(targetVector, states);
