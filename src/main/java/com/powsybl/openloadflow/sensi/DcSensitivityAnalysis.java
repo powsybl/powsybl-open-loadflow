@@ -157,7 +157,7 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
      */
     private record BaseInjections(double[] targetVectorTemplate, double[] busTargets, double[] busParticipations, int[] busColumns) {
 
-        static BaseInjections create(DcLoadFlowContext loadFlowContext, List<ParticipatingElement> participatingElements, double[] targetVectorTemplate) {
+        static BaseInjections create(DcLoadFlowContext loadFlowContext, double[] targetVectorTemplate) {
             LfNetwork lfNetwork = loadFlowContext.getNetwork();
             int busCount = lfNetwork.getBuses().size();
             double[] busTargets = new double[busCount];
@@ -170,9 +170,10 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
                         .map(Equation::getColumn)
                         .orElse(-1);
             }
-            for (ParticipatingElement participatingElement : participatingElements) {
-                if (participatingElement.getElement() instanceof LfLoad load && participatingElement.getLfBus() != null) {
-                    busParticipations[participatingElement.getLfBus().getNum()] += participatingElement.getFactor()
+            // all the buses, the ones which are isolated in the base network too: an action may reconnect them
+            for (LfBus bus : ActivePowerDistribution.filterParticipatingBuses(lfNetwork.getBuses())) {
+                for (LfLoad load : bus.getLoads()) {
+                    busParticipations[bus.getNum()] += load.getAbsVariableTargetP()
                             * load.getLoadModel().flatMap(loadModel -> loadModel.getExpTermP(0).map(LfLoadModel.ExpTerm::c)).orElse(1d);
                 }
             }
@@ -257,7 +258,7 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
                     DcLoadFlowParameters parameters = loadFlowContext.getParameters();
                     if (parameters.isDistributedSlack() && parameters.getBalanceType() == LoadFlowParameters.BalanceType.PROPORTIONAL_TO_LOAD
                             && loadFlowContext.getNetwork().getSynchronousNetworks().getFirst().getSlackBuses().size() == 1) {
-                        baseInjectionsData = BaseInjections.create(loadFlowContext, participatingElements, targetVector);
+                        baseInjectionsData = BaseInjections.create(loadFlowContext, targetVector);
                     }
                 }
             }
@@ -556,13 +557,23 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
         // permanently isolated buses that are not re-energized by branch-closing actions in this state: they remain
         // disconnected (and are already disabled in the base flow states). Re-energization is evaluated through the graph
         // connectivity (not just the action branches' endpoints) so that buses reconnected indirectly are detected.
-        Set<LfBus> isolatedBuses = computeStillIsolatedBuses(lfNetwork, permanentlyIsolatedBuses, permanentContingencyBranchIds, actionEnabledBranchIds);
+        // the branches the contingency and the actions open are taken into account too: a bus which was only isolated by a
+        // permanent contingency branch may be reconnected by an action and isolated again by another one
+        Set<String> openedBranchIds = findDisabledBranchIds(contingency, actions);
+        Set<LfBus> isolatedBuses = computeStillIsolatedBuses(lfNetwork, permanentlyIsolatedBuses, permanentContingencyBranchIds, actionEnabledBranchIds, openedBranchIds);
 
-        // permanent contingency elements always applied first, excluding the ones which keep the still-disconnected buses
-        // attached to the network: opening them would give a singular Woodbury interaction matrix, and their opening is
-        // already reflected by the disabled buses in the base flow states
-        Set<String> permanentBranchIdsKeptClosed = findPermanentBranchesKeptClosed(lfNetwork,
-                permanentContingencyBranchIds.stream().filter(id -> !actionEnabledBranchIds.contains(id)).toList(), isolatedBuses);
+        // the branches which are open in this state (permanent contingency branches first, then the ones of the contingency
+        // and of the actions), except the ones which keep the still-disconnected buses attached to the network: opening
+        // them would give a singular Woodbury interaction matrix, and their opening is already reflected by the disabled
+        // buses in the flow states
+        List<String> openBranchIds = Stream.concat(permanentContingencyBranchIds.stream().filter(id -> !actionEnabledBranchIds.contains(id)),
+                openedBranchIds.stream().sorted()).distinct().toList();
+        Set<String> permanentBranchIdsKeptClosed = findOpenBranchesKeptClosed(lfNetwork, openBranchIds, isolatedBuses);
+        List<ComputedElement> stateActionElements = actionElements.stream()
+                .filter(actionElement -> !(actionElement instanceof ComputedSwitchBranchElement switchElement && !switchElement.isEnabled()
+                        && permanentBranchIdsKeptClosed.contains(actionElement.getLfElement().getId())))
+                .toList();
+        // permanent contingency elements always applied first
         List<ComputedContingencyElement> permanentElements = permanentContingencyBranchIds.stream()
                 .map(contingencyElementByBranch::get)
                 .filter(Objects::nonNull)
@@ -573,6 +584,7 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
         List<ComputedContingencyElement> realContingencyElements = contingency != null ? contingency.getBranchIdsToOpen().keySet().stream()
                                                                                      .filter(element -> !elementsToReconnect.contains(element))
                                                                                      .filter(element -> !permanentContingencyBranchIds.contains(element))
+                                                                                     .filter(element -> !permanentBranchIdsKeptClosed.contains(element))
                                                                                      .map(contingencyElementByBranch::get)
                                                                                      .filter(Objects::nonNull)
                                                                                      .toList()
@@ -599,16 +611,33 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
                 .filter(Objects::nonNull)
                 .forEach(disabledBranches::add);
         DisabledNetwork disabledNetwork = new DisabledNetwork(disabledBuses, disabledBranches, lostHvdcs);
+        // buses which are isolated in the base network are reconnected in this state: their injections are back, and
+        // they take part in the slack distribution
+        boolean someBusesAreReconnected = !isolatedBuses.equals(permanentlyIsolatedBuses);
+        List<ParticipatingElement> stateParticipatingElements = participatingElements;
+        if (someBusesAreReconnected && loadFlowContext.getParameters().isDistributedSlack()) {
+            stateParticipatingElements = getParticipatingElements(lfNetwork.getBuses().stream()
+                    .filter(bus -> !disabledBuses.contains(bus) && !isolatedBuses.contains(bus))
+                    .toList(), loadFlowContext.getParameters().getBalanceType(), lfParametersExt);
+        }
+        // when the flow states are computed again, the buses which are still isolated are disabled like the ones the
+        // contingency and the actions disconnect, as they are in the base flow states
+        DisabledNetwork flowStatesDisabledNetwork = disabledNetwork;
+        if (!isolatedBuses.isEmpty()) {
+            Set<LfBus> allDisabledBuses = new HashSet<>(disabledBuses);
+            allDisabledBuses.addAll(isolatedBuses);
+            flowStatesDisabledNetwork = new DisabledNetwork(allDisabledBuses, disabledBranches, lostHvdcs);
+        }
         DenseMatrix newFactorStates = factorStates;
 
         WoodburyEngine engine = new WoodburyEngine(loadFlowContext.getParameters().getEquationSystemCreationParameters(),
-                                                   allContingencyElements, contingenciesStates, hvdcElements.states(), actionElements, actionsStates);
+                                                   allContingencyElements, contingenciesStates, hvdcElements.states(), stateActionElements, actionsStates);
         int operatorStrategyIndex = operatorStrategy != null ? operatorStrategy.getIndex() : -1;
         if (contingency != null && contingency.getGeneratorIdsToLose().isEmpty() && contingency.getLoadIdsToLose().isEmpty()) {
             DenseMatrix newFlowStates = flowStates;
             // we need to recompute the factor states because the connectivity changed
-            if (rhsChangedAfterConnectivityBreak) {
-                newFactorStates = calculateFactorStates(loadFlowContext, factorGroups, participatingElements);
+            if (rhsChangedAfterConnectivityBreak || someBusesAreReconnected) {
+                newFactorStates = calculateFactorStates(loadFlowContext, factorGroups, stateParticipatingElements);
             }
 
             // get the lost phase tap changers for this contingency
@@ -624,8 +653,10 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
             boolean hasPstActions = actions.stream().anyMatch(AbstractLfTapChangerAction.class::isInstance);
             boolean hasGeneratorActions = actions.stream().anyMatch(LfGeneratorAction.class::isInstance);
             boolean hasLoadActions = actions.stream().anyMatch(action -> action instanceof LfLoadAction || action instanceof LfHvdcAction);
-            if (!disabledBuses.isEmpty() || !lostPhaseControllers.isEmpty() || !lostHvdcs.isEmpty() || hasPstActions || hasGeneratorActions || hasLoadActions) {
-                newFlowStates = calculateFlowStates(loadFlowContext, participatingElements, disabledNetwork, actions, reportNode, true);
+            // (the base flow states are the ones with all the permanently isolated buses disabled)
+            if (!disabledBuses.isEmpty() || someBusesAreReconnected || !lostPhaseControllers.isEmpty() || !lostHvdcs.isEmpty()
+                    || hasPstActions || hasGeneratorActions || hasLoadActions) {
+                newFlowStates = calculateFlowStates(loadFlowContext, stateParticipatingElements, flowStatesDisabledNetwork, actions, reportNode, true);
             }
 
             engine.toPostContingencyAndOperatorStrategyStates(newFlowStates);
@@ -642,8 +673,8 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
             // save base state for later restoration after each contingency
             DcLoadFlowParameters lfParameters = loadFlowContext.getParameters();
             NetworkState networkState = NetworkState.save(lfNetwork);
-            List<ParticipatingElement> newParticipatingElements = participatingElements;
-            boolean participatingElementsChanged = false;
+            List<ParticipatingElement> newParticipatingElements = stateParticipatingElements;
+            boolean participatingElementsChanged = someBusesAreReconnected;
             boolean rhsChangedAfterGlskRescaling = false;
             if (contingency != null) {
                 LfContingency lfContingency = contingency.toLfContingency(lfNetwork).orElse(null);
@@ -681,7 +712,7 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
                 newFactorStates = calculateFactorStates(loadFlowContext, factorGroups, newParticipatingElements);
             }
 
-            DenseMatrix newFlowStates = calculateFlowStates(loadFlowContext, newParticipatingElements, disabledNetwork, actions, reportNode, false);
+            DenseMatrix newFlowStates = calculateFlowStates(loadFlowContext, newParticipatingElements, flowStatesDisabledNetwork, actions, reportNode, false);
 
             engine.toPostContingencyAndOperatorStrategyStates(newFlowStates);
             engine.toPostContingencyAndOperatorStrategyStates(newFactorStates);
@@ -978,7 +1009,8 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
      * detected, not only the buses directly incident to the reconnected branches.
      */
     private static Set<LfBus> computeStillIsolatedBuses(LfNetwork lfNetwork, Set<LfBus> permanentlyIsolatedBuses,
-                                                        List<String> permanentContingencyBranchIds, Set<String> actionEnabledBranchIds) {
+                                                        List<String> permanentContingencyBranchIds, Set<String> actionEnabledBranchIds,
+                                                        Set<String> openedBranchIds) {
         if (permanentlyIsolatedBuses.isEmpty()) {
             return Collections.emptySet();
         }
@@ -987,7 +1019,7 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
             return permanentlyIsolatedBuses;
         }
         // the permanent contingency branches are open in the connectivity during the whole analysis: the ones the actions
-        // reconnect are closed again
+        // reconnect are closed again, and the branches the contingency and the actions open are opened
         var connectivity = lfNetwork.getConnectivity();
         connectivity.startTemporaryChanges();
         try {
@@ -996,8 +1028,17 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
                     .map(lfNetwork::getBranchById)
                     .filter(branch -> branch != null && branch.getBus1() != null && branch.getBus2() != null)
                     .forEach(branch -> connectivity.addEdge(branch.getBus1(), branch.getBus2(), branch));
-            Set<LfBus> stillIsolatedBuses = new HashSet<>(permanentlyIsolatedBuses);
-            stillIsolatedBuses.removeAll(connectivity.getVerticesAddedToMainComponent());
+            openedBranchIds.stream()
+                    .map(lfNetwork::getBranchById)
+                    .filter(Objects::nonNull)
+                    .forEach(connectivity::removeEdge);
+            int mainComponentNumber = connectivity.getComponentNumber(lfNetwork.getSynchronousNetworks().getFirst().getSlackBuses().getFirst());
+            Set<LfBus> stillIsolatedBuses = new HashSet<>();
+            for (LfBus bus : permanentlyIsolatedBuses) {
+                if (connectivity.getComponentNumber(bus) != mainComponentNumber) {
+                    stillIsolatedBuses.add(bus);
+                }
+            }
             return stillIsolatedBuses;
         } finally {
             connectivity.undoTemporaryChanges();
@@ -1017,7 +1058,7 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
      * @param openPermanentBranchIds the permanent contingency branches which are open in the state
      * @param isolatedBuses          the buses which are isolated once these branches are open
      */
-    private static Set<String> findPermanentBranchesKeptClosed(LfNetwork lfNetwork, List<String> openPermanentBranchIds, Set<LfBus> isolatedBuses) {
+    private static Set<String> findOpenBranchesKeptClosed(LfNetwork lfNetwork, List<String> openPermanentBranchIds, Set<LfBus> isolatedBuses) {
         if (isolatedBuses.isEmpty()) {
             return Collections.emptySet();
         }
@@ -1226,7 +1267,7 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
             // calculate sensitivity values for pre-contingency network
             // if there are permanent contingency branches (or HVDC lines in AC emulation lost with a permanently isolated
             // bus), apply their Woodbury correction first
-            Set<String> permanentBranchIdsKeptClosed = findPermanentBranchesKeptClosed(lfNetwork, permanentContingencyBranchIds, permanentlyIsolatedBuses);
+            Set<String> permanentBranchIdsKeptClosed = findOpenBranchesKeptClosed(lfNetwork, permanentContingencyBranchIds, permanentlyIsolatedBuses);
             List<ComputedContingencyElement> permanentElements = permanentContingencyBranchIds.stream()
                     .map(connectivityBreakAnalysisResults.contingencyElementByBranch()::get)
                     .filter(Objects::nonNull)
