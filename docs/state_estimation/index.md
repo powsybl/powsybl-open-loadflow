@@ -10,6 +10,16 @@ breaking changes without backward compatibility.
 
 ## Running it
 
+The state estimator is provided by the `powsybl-open-state-estimation` module:
+
+```xml
+<dependency>
+    <groupId>com.powsybl</groupId>
+    <artifactId>powsybl-open-state-estimation</artifactId>
+    <version>${powsybl-network-analysis.version}</version>
+</dependency>
+```
+
 PowSyBl Core defines a
 [state estimation API](inv:powsyblcore:*:*#simulation/state_estimation/index). The API does not
 depend on a solver. It defines three operations that a provider implements,

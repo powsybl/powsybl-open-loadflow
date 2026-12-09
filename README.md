@@ -1,8 +1,8 @@
 # PowSyBl Open Load Flow
 
-[![Actions Status](https://github.com/powsybl/powsybl-open-loadflow/actions/workflows/maven.yml/badge.svg?branch=main)](https://github.com/powsybl/powsybl-open-loadflow/actions)
-[![Coverage Status](https://sonarcloud.io/api/project_badges/measure?project=com.powsybl%3Apowsybl-open-loadflow&metric=coverage)](https://sonarcloud.io/component_measures?id=com.powsybl%3Apowsybl-open-loadflow&metric=coverage)
-[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=com.powsybl%3Apowsybl-open-loadflow&metric=alert_status)](https://sonarcloud.io/dashboard?id=com.powsybl%3Apowsybl-open-loadflow)
+[![Actions Status](https://github.com/powsybl/powsybl-network-analysis/actions/workflows/maven.yml/badge.svg?branch=main)](https://github.com/powsybl/powsybl-network-analysis/actions)
+[![Coverage Status](https://sonarcloud.io/api/project_badges/measure?project=com.powsybl%3Apowsybl-network-analysis&metric=coverage)](https://sonarcloud.io/component_measures?id=com.powsybl%3Apowsybl-network-analysis&metric=coverage)
+[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=com.powsybl%3Apowsybl-network-analysis&metric=alert_status)](https://sonarcloud.io/dashboard?id=com.powsybl%3Apowsybl-network-analysis)
 [![MPL-2.0 License](https://img.shields.io/badge/license-MPL_2.0-blue.svg)](https://www.mozilla.org/en-US/MPL/2.0/)
 [![Slack](https://img.shields.io/badge/slack-powsybl-blueviolet.svg?logo=slack)](https://join.slack.com/t/powsybl/shared_invite/zt-36jvd725u-cnquPgZb6kpjH8SKh~FWHQ)
 
@@ -31,13 +31,13 @@ PowSyBl Open Load Flow provides:
 
 Most of the code is written in Java. It only relies on native code for the [KLU](http://faculty.cse.tamu.edu/davis/suitesparse.html) sparse linear solver. Linux, Windows and MacOS are supported. KLU is distributed with license LGPL-2.1+.
 
-Let's visit our work-in-progress [functional documentation](https://powsybl.readthedocs.io/projects/powsybl-open-loadflow/en/latest/loadflow/parameters.html)! 
+Let's visit our work-in-progress [functional documentation](https://powsybl.readthedocs.io/projects/powsybl-network-analysis/en/latest/loadflow/parameters.html)! 
 
 ### Common features
 
 The AC calculations are based on full Newton-Raphson algorithm. The DC calculations are based on direct current linear approximation. Open Load Flow relies on:
  - Fast and robust convergence, based on [KLU](http://faculty.cse.tamu.edu/davis/suitesparse.html) sparse solver.
- - Distributed slack (on generators, on loads, or on conform loads); Manual or automatic slack bus selection as explained [here](https://powsybl.readthedocs.io/projects/powsybl-open-loadflow/en/latest/loadflow/parameters.html).
+ - Distributed slack (on generators, on loads, or on conform loads); Manual or automatic slack bus selection as explained [here](https://powsybl.readthedocs.io/projects/powsybl-network-analysis/en/latest/loadflow/parameters.html).
  - Support of generators' active and reactive power limits, including the support of reactive capability curves.
  - 5 voltage initialization modes: flat, warm, angles-only based on a DC load flow, magnitude-only initialization based on a specific initializer, or both voltages angle and magnitude initialization based on the two previous methods.
  - Support of zero impedance branches, including complex zero impedance subnetworks, particularly important in case of voltage controls and topology changes involved in contingencies or in remedial actions.
@@ -69,11 +69,11 @@ Heterogeneous voltage controls management has become a key feature. All well-mod
  - Complex cases where the contingency leads to another synchronous component where a new resolution has to be performed are not supported at that stage. The loss of slack bus during a contingency is not supported yet, but the work is in progress.
  - The active and reactive power flows on branches, as well as angle and voltage at buses, can be monitored and collected for later analysis after the base case and after each contingency.
  - Remedial actions such as: switch action, terminal(s) connection action, re-dispatching action
- - Fast DC mode available, based on Woodbury's formula for calculating post-contingency states. Note that this mode has limitations for the moment. Refer to the documentation [here](https://powsybl.readthedocs.io/projects/powsybl-open-loadflow/en/latest/security/parameters.html) for more information.
+ - Fast DC mode available, based on Woodbury's formula for calculating post-contingency states. Note that this mode has limitations for the moment. Refer to the documentation [here](https://powsybl.readthedocs.io/projects/powsybl-network-analysis/en/latest/security/parameters.html) for more information.
 
 ### Sensitivity analysis implementation 
 
- Open Load Flow both supports both AC and DC calculations. Even though it comes from the same powsybl-core API, the calculations behind are radically different. The AC post-contingency sensitivities calculation is based on the same principles than the AC security analysis. The DC post-contingency sensitivities calculation is highly optimized and fully documented [here](https://powsybl.readthedocs.io/projects/powsybl-open-loadflow/en/latest/sensitivity/index.html).
+ Open Load Flow both supports both AC and DC calculations. Even though it comes from the same powsybl-core API, the calculations behind are radically different. The AC post-contingency sensitivities calculation is based on the same principles than the AC security analysis. The DC post-contingency sensitivities calculation is highly optimized and fully documented [here](https://powsybl.readthedocs.io/projects/powsybl-network-analysis/en/latest/sensitivity/index.html).
 
 It supports all types of sensitivity factors that can be found in the API: 
 - Variables: injection increase, phase angle shift, HVDC set point increase. For AC calculations only: voltage target increase of generator, static var compensator, transformers or shunt.
@@ -87,9 +87,9 @@ The following contingency types are supported:
 
 ## Documentation
 
-Latest version of the documentation is available [here](https://powsybl.readthedocs.io/projects/powsybl-open-loadflow/en/stable/).
+Latest version of the documentation is available [here](https://powsybl.readthedocs.io/projects/powsybl-network-analysis/en/stable/).
 
-To contribute to the documentation follow the instructions in the [documentation README](https://github.com/powsybl/powsybl-open-loadflow/blob/main/docs/README.md) page.
+To contribute to the documentation follow the instructions in the [documentation README](https://github.com/powsybl/powsybl-network-analysis/blob/main/docs/README.md) page.
 
 ## Getting started
 
@@ -149,7 +149,7 @@ We can always increase or improves features and implementations. We have thought
 - Support of all remedial action types available in the API.
 - Contingency propagation in AC and DC sensitivity analyses.
 
-For more details, to report bugs or if you need more features, visit our [github](https://github.com/powsybl/powsybl-open-loadflow/issues) and do not hesitate to write new issues.
+For more details, to report bugs or if you need more features, visit our [github](https://github.com/powsybl/powsybl-network-analysis/issues) and do not hesitate to write new issues.
 
 
 See [Contributing.md](https://github.com/powsybl/.github/blob/main/CONTRIBUTING.md) for explanations

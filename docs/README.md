@@ -3,7 +3,7 @@
 These are the documentation sources for the powsybl-open-loadflow features.
 
 Please keep them up to date with your developments.  
-They are published on [powsybl-open-loadflow.readthedocs.io](http://powsybl-open-loadflow.readthedocs.io/) and pull requests are built and previewed automatically.
+They are published on [powsybl.readthedocs.io/projects/powsybl-network-analysis](https://powsybl.readthedocs.io/projects/powsybl-network-analysis/) and pull requests are built and previewed automatically.
 
 ## Build the documentation
 

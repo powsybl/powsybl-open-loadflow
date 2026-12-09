@@ -306,7 +306,7 @@ If the converter is in `V_DC` control mode, so the voltage between its two DC bu
 
 $$V_{1} - V_{2} = V_{Ref}$$
 
-If the converter is in `DC_DROOP` control mode, then a relation `V_DC = f(P_AC)` is set (see [below](#droop-control))
+If the converter is in `DC_DROOP` control mode, then a relation `V_DC = f(P_AC)` is set (see [below](#multi-segment-droop-control))
 
 Similarly, if the converter controls reactive power, $Q_{AC}$ is set to $Q_{Ref}$:
 
