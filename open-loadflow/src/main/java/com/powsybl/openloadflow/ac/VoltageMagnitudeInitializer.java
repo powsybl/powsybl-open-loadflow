@@ -116,8 +116,9 @@ public class VoltageMagnitudeInitializer implements VoltageInitializer {
                 for (LfBranch neighborBranch : neighborBranches) {
                     PiModel piModel = neighborBranch.getPiModel();
                     double x = Math.max(Math.abs(piModel.getX()), lowImpedanceThreshold); // to avoid issues with negative reactances
-                    b += 1 / x;
-                    r += neighborBranch.getBus1() == bus ? 1 / piModel.getR1() : piModel.getR1();
+                    b += piModel.getR1() / x; // admittance on a V1.V2 base: same in RATIO and IMPEDANCE line modes
+                    double rhoEff = piModel.getEffectiveRatio();
+                    r += neighborBranch.getBus1() == bus ? 1 / rhoEff : rhoEff;
                 }
                 r /= neighborBranches.size();
 

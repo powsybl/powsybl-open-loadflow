@@ -872,6 +872,8 @@ PowSyBl Core [`voltageInitMode`](inv:powsyblcore:*:*:#param-lf-voltage-init-mode
 
 The default value is `NONE`.
 
+See [Voltage initialization](../detailed_models_description/voltage_initialization.md) for a detailed description of all voltage initialization modes.
+
 ## Configuration file example
 See below an extract of a config file that could help:
 

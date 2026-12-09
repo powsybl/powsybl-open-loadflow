@@ -51,6 +51,31 @@ public interface PiModel {
 
     double getContinuousR1();
 
+    /**
+     * Effective voltage magnitude ratio |v2| / |v1| of the branch at no load, including the effect of its shunt admittances.
+     * <p>
+     * With side 2 open, |v2| / |v1| = r1 / |1 + y2 z|; with side 1 open, |v2| / |v1| = r1 |1 + y1 z| (shunt y1 is on the
+     * inner side of the side 1 ideal ratio r1). Their geometric mean r1 * sqrt(|1 + y1 z| / |1 + y2 z|) cancels the
+     * symmetric line charging effect: it equals r1 when y1 == y2. It is a physical property of the branch, so it does not
+     * depend on how the nominal voltage ratio is split between r1 and the shunts (e.g. LinePerUnitMode RATIO vs IMPEDANCE).
+     * <p>
+     * Falls back to r1 if |1 + y1 z| or |1 + y2 z| is zero or not finite.
+     */
+    default double getEffectiveRatio() {
+        double r = getR();
+        double x = getX();
+        // |1 + y z| with y = g + jb, z = r + jx
+        double m1 = Math.hypot(1 + getG1() * r - getB1() * x, getG1() * x + getB1() * r);
+        double m2 = Math.hypot(1 + getG2() * r - getB2() * x, getG2() * x + getB2() * r);
+        double ratio = m1 / m2;
+        // ratio is zero, infinite or NaN if m1 or m2 is zero or not finite: no effective ratio, keep r1
+        boolean defined = ratio > 0 && Double.isFinite(ratio);
+        if (!defined) {
+            return getR1();
+        }
+        return getR1() * Math.sqrt(ratio);
+    }
+
     double getA1();
 
     PiModel setA1(double a1);
