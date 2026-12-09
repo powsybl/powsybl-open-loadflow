@@ -1153,6 +1153,47 @@ class DcSensitivityAnalysisActionsTest extends AbstractSensitivityAnalysisTest {
         }
     }
 
+    /**
+     * A line which is open at both ends, with actions closing the breaker of each end: the LF network is built with both
+     * breakers closed, and they are opened as permanent contingencies. Opening only one of them is enough (and
+     * needed) to remove the line: none was opened, as each one is incident to the isolated buses of the line, so that
+     * the line was carrying flow in all the states.
+     */
+    @Test
+    void testLineOpenAtBothEndsWithClosableBreakers() {
+        Network network = NodeBreakerNetworkFactory.create();
+        network.getSwitch("B1").setOpen(true);
+        network.getSwitch("B4").setOpen(true);
+        runDcLf(network);
+
+        SensitivityAnalysisParameters sensiParameters = createParameters(true, "VL1_0", true)
+                .setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.CONTINGENCIES_AND_OPERATOR_STRATEGIES);
+        List<SensitivityFactor> factors = createFactorMatrix(List.of(network.getGenerator("G")),
+                network.getBranchStream().toList());
+        List<Action> actions = List.of(new SwitchAction("close B1", "B1", false), new SwitchAction("close B4", "B4", false));
+
+        // the actions are declared but not used
+        SensitivityAnalysisResult result = sensiRunner.run(network, factors, new SensitivityAnalysisRunParameters()
+                .setContingencies(Collections.emptyList())
+                .setParameters(sensiParameters)
+                .setActions(actions));
+        assertEquals(600d, result.getFunctionReferenceValue(SensitivityState.PRE_CONTINGENCY, "L1", SensitivityFunctionType.BRANCH_ACTIVE_POWER_1), LoadFlowAssert.DELTA_POWER);
+
+        // closing only one end changes nothing, closing both ends puts the line back in service
+        List<OperatorStrategy> operatorStrategies = List.of(
+                new OperatorStrategy("close one end", ContingencyContext.none(), new TrueCondition(), List.of("close B1")),
+                new OperatorStrategy("close both ends", ContingencyContext.none(), new TrueCondition(), List.of("close B1", "close B4")));
+        result = sensiRunner.run(network, factors, new SensitivityAnalysisRunParameters()
+                .setContingencies(Collections.emptyList())
+                .setParameters(sensiParameters)
+                .setOperatorStrategies(operatorStrategies)
+                .setActions(actions));
+        assertEquals(600d, result.getFunctionReferenceValue(SensitivityState.PRE_CONTINGENCY, "L1", SensitivityFunctionType.BRANCH_ACTIVE_POWER_1), LoadFlowAssert.DELTA_POWER);
+        assertEquals(600d, result.getFunctionReferenceValue(new SensitivityState(null, "close one end"), "L1", SensitivityFunctionType.BRANCH_ACTIVE_POWER_1), LoadFlowAssert.DELTA_POWER);
+        assertEquals(300d, result.getFunctionReferenceValue(new SensitivityState(null, "close both ends"), "L1", SensitivityFunctionType.BRANCH_ACTIVE_POWER_1), LoadFlowAssert.DELTA_POWER);
+        assertEquals(300d, result.getFunctionReferenceValue(new SensitivityState(null, "close both ends"), "L2", SensitivityFunctionType.BRANCH_ACTIVE_POWER_1), LoadFlowAssert.DELTA_POWER);
+    }
+
     @Test
     void testPreventiveAction() {
         Network network = NodeBreakerNetworkFactory.create();

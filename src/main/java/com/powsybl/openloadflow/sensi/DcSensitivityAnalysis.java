@@ -470,13 +470,15 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
         // connectivity (not just the action branches' endpoints) so that buses reconnected indirectly are detected.
         Set<LfBus> isolatedBuses = computeStillIsolatedBuses(lfNetwork, permanentlyIsolatedBuses, permanentContingencyBranchIds, actionEnabledBranchIds);
 
-        // permanent contingency elements always applied first, excluding those isolating a still-disconnected bus: such a
-        // branch (typically a min-impedance switch incident to a disabled bus) would give a singular Woodbury interaction
-        // matrix, and its opening is already reflected by the disabled bus in the base flow states
+        // permanent contingency elements always applied first, excluding the ones which keep the still-disconnected buses
+        // attached to the network: opening them would give a singular Woodbury interaction matrix, and their opening is
+        // already reflected by the disabled buses in the base flow states
+        Set<String> permanentBranchIdsKeptClosed = findPermanentBranchesKeptClosed(lfNetwork,
+                permanentContingencyBranchIds.stream().filter(id -> !actionEnabledBranchIds.contains(id)).toList(), isolatedBuses);
         List<ComputedContingencyElement> permanentElements = permanentContingencyBranchIds.stream()
                 .map(contingencyElementByBranch::get)
                 .filter(Objects::nonNull)
-                .filter(element -> !isIncidentToBus(element.getLfBranch(), isolatedBuses))
+                .filter(element -> !permanentBranchIdsKeptClosed.contains(element.getLfBranch().getId()))
                 .toList();
 
         // real contingency elements (exclude permanent contingency branches to avoid duplicates)
@@ -599,10 +601,6 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
 
             networkState.restore();
         }
-    }
-
-    private static boolean isIncidentToBus(LfBranch branch, Set<LfBus> buses) {
-        return buses.contains(branch.getBus1()) || buses.contains(branch.getBus2());
     }
 
     /**
@@ -913,6 +911,79 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
         }
     }
 
+    /**
+     * The buses which are isolated once the permanent contingency branches are open are disabled in the flow states, but
+     * they are still in the equation system: the branches which attach them to the rest of the network cannot be all
+     * opened with the Woodbury formula (the matrix would be singular), and cannot be all kept closed either, as a group of
+     * isolated buses attached by several branches carries flow from one to the other (a line open at both ends whose two
+     * breakers may be closed, for instance).
+     * So each group of isolated buses is kept attached by one and only one path: this method returns the permanent
+     * contingency branches of these paths (a spanning tree of the groups of isolated buses and of the rest of the
+     * network), which are kept closed. All the other ones are opened.
+     *
+     * @param openPermanentBranchIds the permanent contingency branches which are open in the state
+     * @param isolatedBuses          the buses which are isolated once these branches are open
+     */
+    private static Set<String> findPermanentBranchesKeptClosed(LfNetwork lfNetwork, List<String> openPermanentBranchIds, Set<LfBus> isolatedBuses) {
+        if (isolatedBuses.isEmpty()) {
+            return Collections.emptySet();
+        }
+        Set<String> openPermanentBranchIdSet = new HashSet<>(openPermanentBranchIds);
+        // groups of buses: the rest of the network (null), and the groups of isolated buses connected by closed branches
+        Map<LfBus, LfBus> parents = new HashMap<>();
+        for (LfBus bus : isolatedBuses) {
+            parents.put(bus, bus);
+        }
+        for (LfBus bus : isolatedBuses) {
+            for (LfBranch branch : bus.getBranches()) {
+                LfBus bus1 = branch.getBus1();
+                LfBus bus2 = branch.getBus2();
+                if (bus1 != null && bus2 != null && !branch.isDisabled() && !openPermanentBranchIdSet.contains(branch.getId())
+                        && isolatedBuses.contains(bus1) && isolatedBuses.contains(bus2)) {
+                    parents.put(findGroup(parents, bus1), findGroup(parents, bus2));
+                }
+            }
+        }
+        Set<String> keptClosed = new LinkedHashSet<>();
+        // the rest of the network is a group like the other ones, which a fictitious key stands for
+        LfBus[] rest = new LfBus[1];
+        for (String branchId : openPermanentBranchIds) {
+            LfBranch branch = lfNetwork.getBranchById(branchId);
+            if (branch == null || branch.getBus1() == null || branch.getBus2() == null
+                    || !isolatedBuses.contains(branch.getBus1()) && !isolatedBuses.contains(branch.getBus2())) {
+                continue;
+            }
+            LfBus group1 = isolatedBuses.contains(branch.getBus1()) ? findGroup(parents, branch.getBus1()) : rest[0];
+            LfBus group2 = isolatedBuses.contains(branch.getBus2()) ? findGroup(parents, branch.getBus2()) : rest[0];
+            if (group1 == null && group2 == null) {
+                continue;
+            }
+            if (group1 != group2) {
+                // the branch attaches a group which was not: it is kept closed
+                keptClosed.add(branchId);
+                if (group1 == null) {
+                    rest[0] = group2;
+                } else if (group2 == null) {
+                    rest[0] = group1;
+                } else {
+                    parents.put(group1, group2);
+                    if (rest[0] == group1) {
+                        rest[0] = group2;
+                    }
+                }
+            }
+        }
+        return keptClosed;
+    }
+
+    private static LfBus findGroup(Map<LfBus, LfBus> parents, LfBus bus) {
+        LfBus group = bus;
+        while (parents.get(group) != group) {
+            group = parents.get(group);
+        }
+        return group;
+    }
+
     private static Set<LfBus> computePermanentlyIsolatedBuses(LfNetwork lfNetwork, List<String> permanentContingencyBranchIds) {
         if (permanentContingencyBranchIds.isEmpty()) {
             return Collections.emptySet();
@@ -1047,13 +1118,15 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
             // calculate sensitivity values for pre-contingency network
             // if there are permanent contingency branches (or HVDC lines in AC emulation lost with a permanently isolated
             // bus), apply their Woodbury correction first
+            Set<String> permanentBranchIdsKeptClosed = findPermanentBranchesKeptClosed(lfNetwork, permanentContingencyBranchIds, permanentlyIsolatedBuses);
             List<ComputedContingencyElement> permanentElements = permanentContingencyBranchIds.stream()
                     .map(connectivityBreakAnalysisResults.contingencyElementByBranch()::get)
                     .filter(Objects::nonNull)
-                    // exclude permanent branches isolating a bus (radial bridge to a region disabled in the base flow
-                    // states): they would give a singular Woodbury interaction matrix and their opening is already
-                    // reflected by the disabled bus. Same treatment as the post-contingency states computation.
-                    .filter(element -> !isIncidentToBus(element.getLfBranch(), permanentlyIsolatedBuses))
+                    // exclude the permanent branches which keep the isolated buses attached to the network (radial
+                    // bridges to regions disabled in the base flow states): they would give a singular Woodbury
+                    // interaction matrix and their opening is already reflected by the disabled buses. Same treatment
+                    // as the post-contingency states computation.
+                    .filter(element -> !permanentBranchIdsKeptClosed.contains(element.getLfBranch().getId()))
                     .toList();
             List<ComputedHvdcAcEmulationElement> permanentlyLostHvdcElements = permanentlyLostHvdcs.stream()
                     .map(hvdc -> hvdcElements.elementById().get(hvdc.getId()))
