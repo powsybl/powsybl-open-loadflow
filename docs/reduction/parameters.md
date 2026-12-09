@@ -8,10 +8,10 @@ The following table summarizes all parameters defined in `WardReductionParameter
 
 | Parameter | Type | Default value | Description |
 |---|---|---|---|
-| [`InternalVoltageLevelIds`](#InternalVoltageLevelIds) | `Set<String>` | `Set.of()` | Set of voltage level IDs defining the internal area to be kept. |
-| [`EquivalentType`](#EquivalentType) | `WardEquivalentType` | `STANDARD` | The Ward equivalent type to use for network reduction. |
-| [`LoadFlowParameters`](#LoadFlowParameters) | `LoadFlowParameters` | `new LoadFlowParameters()` | The load flow parameters used for the creation of the internal `LfNetwork`. |
-| [`EquivalentSuffix`](#EquivalentSuffix) | `String` | `-equivalent` | The suffix for naming equivalent objects. |
+| [`InternalVoltageLevelIds`](#internalvoltagelevelids) | `Set<String>` | `Set.of()` | Set of voltage level IDs defining the internal area to be kept. |
+| [`EquivalentType`](#equivalenttype) | `WardEquivalentType` | `STANDARD` | The Ward equivalent type to use for network reduction. |
+| [`LoadFlowParameters`](#loadflowparameters) | `LoadFlowParameters` | `new LoadFlowParameters()` | The load flow parameters used for the creation of the internal `LfNetwork`. |
+| [`EquivalentSuffix`](#equivalentsuffix) | `String` | `-equivalent` | The suffix for naming equivalent objects. |
 
 ---
 
