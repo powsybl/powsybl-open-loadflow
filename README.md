@@ -1,4 +1,4 @@
-# PowSyBl Open Load Flow
+# PowSyBl Network Analysis
 
 [![Actions Status](https://github.com/powsybl/powsybl-network-analysis/actions/workflows/maven.yml/badge.svg?branch=main)](https://github.com/powsybl/powsybl-network-analysis/actions)
 [![Coverage Status](https://sonarcloud.io/api/project_badges/measure?project=com.powsybl%3Apowsybl-network-analysis&metric=coverage)](https://sonarcloud.io/component_measures?id=com.powsybl%3Apowsybl-network-analysis&metric=coverage)
@@ -22,7 +22,11 @@ Read more at https://www.powsybl.org !
 This project and everyone participating in it is under the [Linux Foundation Energy governance principles](https://www.powsybl.org/pages/project/governance.html) and must respect the [PowSyBl Code of Conduct](https://github.com/powsybl/.github/blob/main/CODE_OF_CONDUCT.md).
 By participating, you are expected to uphold this code. Please report unacceptable behavior to [powsybl-tsc@lists.lfenergy.org](mailto:powsybl-tsc@lists.lfenergy.org).
 
-## PowSyBl vs PowSyBl Open Load Flow
+## PowSyBl vs PowSyBl Network Analysis
+
+PowSyBl Network Analysis is the repository that hosts network analysis modules, built on top of [PowSyBl Core](https://github.com/powsybl/powsybl-core).
+It is the continuation of the former `powsybl-open-loadflow` repository: **PowSyBl Open Load Flow** is now part of this package, and
+remains the load flow, security analysis and sensitivity analysis engine.
 
 PowSyBl Open Load Flow provides:
 - An open-source implementation of the [LoadFlow API from PowSyBl Core](https://powsybl.readthedocs.io/projects/powsybl-core/en/latest/simulation/loadflow/index.html), supporting DC and AC calculations.
@@ -33,7 +37,7 @@ Most of the code is written in Java. It only relies on native code for the [KLU]
 
 Let's visit our work-in-progress [functional documentation](https://powsybl.readthedocs.io/projects/powsybl-network-analysis/en/latest/loadflow/parameters.html)! 
 
-### Common features
+### Common features of Powsybl Open Load Flow
 
 The AC calculations are based on full Newton-Raphson algorithm. The DC calculations are based on direct current linear approximation. Open Load Flow relies on:
  - Fast and robust convergence, based on [KLU](http://faculty.cse.tamu.edu/davis/suitesparse.html) sparse solver.
@@ -139,9 +143,9 @@ print on standard output buses voltage magnitude and angle:
 ```java
 network.getBusView().getBusStream().forEach(b -> System.out.println(b.getId() + " " + b.getV() + " " + b.getAngle()));
 ```
-## Contributing to PowSyBl Open Load Flow
+## Contributing to PowSyBl Network Analysis
 
-PowSyBl Open Load Flow could support more features. The following list is not exhaustive and is an invitation to collaborate:
+PowSyBl Network Analysis could support more features. The following list is not exhaustive and is an invitation to collaborate:
 
 We can always increase or improves features and implementations. We have thought about:
 
