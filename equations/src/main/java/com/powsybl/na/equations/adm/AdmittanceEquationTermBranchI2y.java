@@ -15,8 +15,8 @@ import com.powsybl.na.network.LfBus;
 /**
  * i2y = -b21 * v1x - g21 * v1y + (b2 + b21) * v2x + (g2 + g21) * v2y
  *
- * @author Jean-Baptiste Heyberger <jbheyberger at gmail.com>
- * @author Geoffroy Jamgotchian <geoffroy.jamgotchian at rte-france.com>
+ * @author Jean-Baptiste Heyberger {@literal <jbheyberger at gmail.com>}
+ * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
  */
 public class AdmittanceEquationTermBranchI2y extends AbstractAdmittanceEquationTerm {
 

@@ -10,6 +10,9 @@ package com.powsybl.na.test.networks;
 import com.powsybl.iidm.network.*;
 import com.powsybl.iidm.network.regulation.RegulationMode;
 
+/**
+ * @author Anne Tilloy {@literal <anne.tilloy at rte-france.com>}
+ */
 public final class BusBreakerNetworkFactory {
 
     private BusBreakerNetworkFactory() {
@@ -28,8 +31,6 @@ public final class BusBreakerNetworkFactory {
      *             |
      *             LD
      * </pre>
-     *
- * @author Anne Tilloy {@literal <anne.tilloy at rte-france.com>}
      */
     public static Network create() {
         Network network = Network.create("test", "test");

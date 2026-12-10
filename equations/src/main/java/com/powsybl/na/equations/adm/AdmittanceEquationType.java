@@ -11,7 +11,7 @@ import com.powsybl.na.equations.Quantity;
 import com.powsybl.na.network.ElementType;
 
 /**
- * @author Geoffroy Jamgotchian <geoffroy.jamgotchian at rte-france.com>
+ * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
  */
 public enum AdmittanceEquationType implements Quantity {
     BUS_ADM_IX("ix"), // real part
