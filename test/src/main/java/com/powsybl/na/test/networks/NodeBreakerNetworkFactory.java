@@ -10,6 +10,12 @@ package com.powsybl.na.test.networks;
 import com.powsybl.iidm.network.*;
 import com.powsybl.iidm.network.regulation.RegulationMode;
 
+/**
+ * @author Gael Macherel {@literal <gael.macherel at artelys.com>}
+ * @author Pierre Arvy {@literal <pierre.arvy at artelys.com>}
+ * @author Sylvain Leclerc {@literal <sylvain.leclerc at rte-france.com>}
+ * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
+ */
 public final class NodeBreakerNetworkFactory {
 
     private NodeBreakerNetworkFactory() {
@@ -49,8 +55,6 @@ public final class NodeBreakerNetworkFactory {
      *      ---o---
      *         |
      *         LD
-     *
- * @author Gael Macharel {@literal <gael.macherel at artelys.com>}
      */
     public static Network create() {
         Network network = Network.create("test", "test");
@@ -195,8 +199,6 @@ public final class NodeBreakerNetworkFactory {
      *                        |
      *                        LD
      * </pre>
-     *
-     * @author Pierre Arvy {@literal <pierre.arvy at artelys.com>}
      */
     public static Network createWith4Bars() {
         Network network = create();
@@ -368,8 +370,6 @@ public final class NodeBreakerNetworkFactory {
      *                     |
      *                     LD (600MW)
      *</pre>
-     *
- * @author Sylvain Leclerc {@literal <sylvain.leclerc at rte-france.com>}
      */
     public static Network create3Bars() {
         Network network = Network.create("test", "test");
@@ -431,8 +431,6 @@ public final class NodeBreakerNetworkFactory {
      *                           |
      *                           LD (5)
      *</pre>
-     *
- * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
      */
     public static Network create3barsAndJustOneVoltageLevel() {
         Network network = Network.create("test", "test");

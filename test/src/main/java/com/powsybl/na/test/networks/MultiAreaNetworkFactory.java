@@ -20,11 +20,13 @@ import java.util.stream.Collectors;
 public class MultiAreaNetworkFactory extends AbstractLoadFlowNetworkFactory {
 
     /**
+     * <pre>{@code
      *    g1 100 MW
      *       |
      *      b1 ---(l12)--- b2
      *      |
      *  load1 60MW
+     * }</pre>
      */
     public static Network create() {
         Network network = Network.create("areas", "test");
@@ -77,6 +79,7 @@ public class MultiAreaNetworkFactory extends AbstractLoadFlowNetworkFactory {
     }
 
     /**
+     * <pre>{@code
      *   g1 100 MW
      *      |
      *      b1 ---(l12)--- b2 ---(l23)--- b3
@@ -84,7 +87,7 @@ public class MultiAreaNetworkFactory extends AbstractLoadFlowNetworkFactory {
      *  load1 60MW                     load3 10MW
      *   <---------------------->
      *          Area 1
-     *
+     * }</pre>
      */
     public static Network createOneAreaBase() {
         Network network = create();
@@ -125,6 +128,7 @@ public class MultiAreaNetworkFactory extends AbstractLoadFlowNetworkFactory {
     }
 
     /**
+     * <pre>{@code
      *   g1 100 MW                                          gen3 40MW
      *      |                                                    |
      *      b1 ---(l12)--- b2                                    b3
@@ -132,6 +136,7 @@ public class MultiAreaNetworkFactory extends AbstractLoadFlowNetworkFactory {
      *    load1 60MW                                        load3 50MW
      *    <-------------------------------->    <------------------->
      *                Area 1                            Area 2
+     * }</pre>
      */
     public static Network createTwoAreasBase() {
         Network network = create();
@@ -181,6 +186,7 @@ public class MultiAreaNetworkFactory extends AbstractLoadFlowNetworkFactory {
     }
 
     /**
+     * <pre>{@code
      *   g1 100 MW                                          gen3 40MW
      *      |                                                    |
      *      b1 ---(l12)--- b2 ---(l23_A1)--- bx1 ---(l23_A2)--- b3
@@ -188,6 +194,7 @@ public class MultiAreaNetworkFactory extends AbstractLoadFlowNetworkFactory {
      *    load1 60MW                                        load3 50MW
      *    <-------------------------------->    <------------------->
      *                Area 1                            Area 2
+     * }</pre>
      */
     public static Network createTwoAreasWithXNode() {
         Network network = createTwoAreasBase();
@@ -215,6 +222,7 @@ public class MultiAreaNetworkFactory extends AbstractLoadFlowNetworkFactory {
     }
 
     /**
+     * <pre>{@code
      *   g1 100 MW                                          gen3 40MW
      *      |                                                    |
      *      b1 ---(l12)--- b2 ---(l23_A1)--- bx1 ---(l23_A2)---  b3 - load3 50MW
@@ -224,6 +232,7 @@ public class MultiAreaNetworkFactory extends AbstractLoadFlowNetworkFactory {
      *    <-------------------------------->    <------------------->
      *                Area 1                            Area 2
      *    The second xnode is not considered in Areas' boundaries.
+     * }</pre>
      */
 
     public static Network createTwoAreasWithTwoXNodes() {
@@ -235,6 +244,7 @@ public class MultiAreaNetworkFactory extends AbstractLoadFlowNetworkFactory {
     }
 
     /**
+     * <pre>{@code
      *   g1 100 MW        dl1 30MW                             gen3 40MW
      *      |               |                                    |
      *      b1 ---(l12)--- b2 ---(l23_A1)--- bx1 ---(l23_A2)--- b3
@@ -242,6 +252,7 @@ public class MultiAreaNetworkFactory extends AbstractLoadFlowNetworkFactory {
      *    load1 60MW                                        load3 50MW
      *    <-------------------------------->    <------------------->
      *                Area 1                            Area 2
+     * }</pre>
      */
     public static Network createTwoAreasWithBoundaryLine() {
         Network network = createTwoAreasWithXNode();
@@ -272,6 +283,7 @@ public class MultiAreaNetworkFactory extends AbstractLoadFlowNetworkFactory {
     }
 
     /**
+     * <pre>{@code
      *   g1 100 MW                                       gen3 40MW
      *      |                                                |
      *      b1 ---(l12)--- b2 ---(dlA1)----< >----(dlA2)--- b3 ---(l34)--- b4 --- load4 30MW
@@ -279,6 +291,7 @@ public class MultiAreaNetworkFactory extends AbstractLoadFlowNetworkFactory {
      *    load1 60MW                                     load3 20MW
      *    <------------------------------->   <--------------------->
      *                Area 1                            Area 2
+     * }</pre>
      */
     public static Network createTwoAreasWithTieLine() {
         Network network = createTwoAreasBase();
@@ -333,6 +346,7 @@ public class MultiAreaNetworkFactory extends AbstractLoadFlowNetworkFactory {
     }
 
     /**
+     * <pre>{@code
      *   g1 100 MW                                       gen3 40MW
      *      |                                                |
      *      b1 ---(l12)--- b2 ---(dlA1)----< >----(dlA2)--- b3 ---(l34)--- b4 --- load4 30MW
@@ -343,6 +357,7 @@ public class MultiAreaNetworkFactory extends AbstractLoadFlowNetworkFactory {
      *    <------------------------------->   <--------------------->
      *                Area 1                            Area 2
      *  The second tie line is not considered in Areas' boundaries.
+     * }</pre>
      */
     public static Network createTwoAreasWithUnconsideredTieLine() {
         Network network = createTwoAreasWithTieLine();
