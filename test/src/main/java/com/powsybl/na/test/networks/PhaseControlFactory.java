@@ -38,6 +38,20 @@ public class PhaseControlFactory extends AbstractLoadFlowNetworkFactory {
         return network;
     }
 
+    public static Network createNetworkWithT2wtAndTwoSCs() {
+        Network network = PhaseShifterTestCaseFactory.create();
+        TwoWindingsTransformer ps1 = network.getTwoWindingsTransformer("PS1");
+        ps1.getPhaseTapChanger().getStep(0).setAlpha(-5);
+        ps1.getPhaseTapChanger().getStep(2).setAlpha(5);
+        Bus c1 = createBus(network, "c1");
+        Bus c2 = createBus(network, "c2");
+        createGenerator(c1, "gc1", 2);
+        createLoad(c2, "dc2", 1);
+        createLine(network, c1, c2, "lc12", 1f);
+        createLine(network, c1, c2, "lc12Bis", 1f);
+        return network;
+    }
+
     public static Network createNetworkWithT2wtExaggerateRxgbTable() {
         Network network = PhaseShifterTestCaseFactory.create();
         TwoWindingsTransformer ps1 = network.getTwoWindingsTransformer("PS1");
