@@ -4478,7 +4478,7 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
 
         SecurityAnalysisParameters securityAnalysisParameters = new SecurityAnalysisParameters();
         OpenLoadFlowParameters.create(securityAnalysisParameters.getLoadFlowParameters())
-                .setSlackBusSelectionMode(SlackBusSelectionMode.MOST_MESHED);
+            .setSlackBusSelectionMode(SlackBusSelectionMode.MOST_MESHED);
 
         // This contingency will cut off bus with the highest voltage level
         List<Contingency> contingencies = List.of(new Contingency("contingency", List.of(new BranchContingency("l23"))));
