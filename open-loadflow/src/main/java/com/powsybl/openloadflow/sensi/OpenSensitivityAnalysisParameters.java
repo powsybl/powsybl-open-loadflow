@@ -7,8 +7,12 @@
  */
 package com.powsybl.openloadflow.sensi;
 
+import com.powsybl.commons.config.ModuleConfig;
 import com.powsybl.commons.config.PlatformConfig;
 import com.powsybl.commons.extensions.AbstractExtension;
+import com.powsybl.na.network.SlackBusSelectionMode;
+import com.powsybl.openloadflow.OpenLoadFlowParameters;
+import com.powsybl.openloadflow.ac.solver.NewtonRaphsonStoppingCriteriaType;
 import com.powsybl.sensitivity.SensitivityAnalysisParameters;
 
 import java.util.List;
@@ -32,6 +36,8 @@ public class OpenSensitivityAnalysisParameters extends AbstractExtension<Sensiti
     public static final int THREAD_COUNT_DEFAULT_VALUE = 1;
 
     public static final List<String> SPECIFIC_PARAMETERS_NAMES = List.of(DEBUG_DIR_PARAM_NAME, START_WITH_FROZEN_AC_EMULATION_PARAM_NAME, THREAD_COUNT_PARAM_NAME);
+
+    public static final String MODULE_SPECIFIC_PARAMETERS = "open-sensitivityanalysis-default-parameters";
 
     @Override
     public String getName() {
@@ -79,21 +85,35 @@ public class OpenSensitivityAnalysisParameters extends AbstractExtension<Sensiti
 
     public static OpenSensitivityAnalysisParameters load(PlatformConfig platformConfig) {
         OpenSensitivityAnalysisParameters parameters = new OpenSensitivityAnalysisParameters();
-        platformConfig.getOptionalModuleConfig("open-sensitivityanalysis-default-parameters")
-                .ifPresent(config -> parameters
-                        .setDebugDir(config.getStringProperty(DEBUG_DIR_PARAM_NAME, DEBUG_DIR_DEFAULT_VALUE))
-                        .setStartWithFrozenACEmulation(config.getBooleanProperty(START_WITH_FROZEN_AC_EMULATION_PARAM_NAME, START_WITH_FROZEN_AC_EMULATION_DEFAULT_VALUE))
-                        .setThreadCount(config.getIntProperty(THREAD_COUNT_PARAM_NAME, THREAD_COUNT_DEFAULT_VALUE)));
+        parameters.update(platformConfig);
         return parameters;
     }
 
     public static OpenSensitivityAnalysisParameters load(Map<String, String> properties) {
-        OpenSensitivityAnalysisParameters parameters = new OpenSensitivityAnalysisParameters();
-        Optional.ofNullable(properties.get(DEBUG_DIR_PARAM_NAME)).ifPresent(parameters::setDebugDir);
+        return new OpenSensitivityAnalysisParameters().update(properties);
+    }
+
+    public OpenSensitivityAnalysisParameters update(PlatformConfig platformConfig) {
+        platformConfig.getOptionalModuleConfig(MODULE_SPECIFIC_PARAMETERS)
+                .ifPresent(this::updateModuleConfig);
+        return this;
+    }
+
+    public OpenSensitivityAnalysisParameters update(Map<String, String> properties) {
+        Optional.ofNullable(properties.get(DEBUG_DIR_PARAM_NAME))
+                .ifPresent(this::setDebugDir);
         Optional.ofNullable(properties.get(START_WITH_FROZEN_AC_EMULATION_PARAM_NAME))
-                .ifPresent(value -> parameters.setStartWithFrozenACEmulation(Boolean.parseBoolean(value)));
+                .ifPresent(prop -> this.setStartWithFrozenACEmulation(Boolean.parseBoolean(prop)));
         Optional.ofNullable(properties.get(THREAD_COUNT_PARAM_NAME))
-                .ifPresent(value -> parameters.setThreadCount(Integer.parseInt(value)));
-        return parameters;
+                .ifPresent(prop -> this.setThreadCount(Integer.parseInt(prop)));
+        return this;
+    }
+
+    private void updateModuleConfig(ModuleConfig config) {
+        config.getOptionalStringProperty(DEBUG_DIR_PARAM_NAME)
+                .ifPresent(this::setDebugDir);
+        config.getOptionalBooleanProperty(START_WITH_FROZEN_AC_EMULATION_PARAM_NAME).ifPresent(this::setStartWithFrozenACEmulation);
+        config.getOptionalIntProperty(THREAD_COUNT_PARAM_NAME)
+                .ifPresent(this::setThreadCount);
     }
 }

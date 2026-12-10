@@ -11,6 +11,7 @@ import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
 import com.powsybl.commons.config.InMemoryPlatformConfig;
 import com.powsybl.commons.config.MapModuleConfig;
+import com.powsybl.sensitivity.SensitivityAnalysisParameters;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,6 +19,10 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.nio.file.FileSystem;
+import java.util.Map;
+
+import static com.powsybl.openloadflow.sensi.OpenSensitivityAnalysisParameters.*;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * @author Etienne Lesot {@literal <etienne.lesot at rte-france.com>}
@@ -46,5 +51,22 @@ class OpenSensitivityAnalysisParametersTest {
     void test() {
         OpenSensitivityAnalysisParameters parameters = OpenSensitivityAnalysisParameters.load(platformConfig);
         Assertions.assertEquals("/debugDir", parameters.getDebugDir());
+    }
+
+    @Test
+    void testUpdateParametersThroughProvider() {
+        SensitivityAnalysisParameters parameters = new SensitivityAnalysisParameters();
+        var extension = new OpenSensitivityAnalysisParameters();
+        parameters.addExtension(OpenSensitivityAnalysisParameters.class, extension);
+
+        OpenSensitivityAnalysisProvider provider = new OpenSensitivityAnalysisProvider();
+        provider.updateSpecificParameters(extension,
+                Map.of(DEBUG_DIR_PARAM_NAME, "/dummy/debug/dir",
+                        START_WITH_FROZEN_AC_EMULATION_PARAM_NAME, "false",
+                        THREAD_COUNT_PARAM_NAME, "3"));
+
+        assertEquals("/dummy/debug/dir", extension.getDebugDir());
+        assertEquals(3, extension.getThreadCount());
+        assertFalse(extension.isStartWithFrozenACEmulation());
     }
 }
