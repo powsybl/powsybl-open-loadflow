@@ -11,7 +11,6 @@ import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
 import com.powsybl.commons.config.InMemoryPlatformConfig;
 import com.powsybl.commons.config.MapModuleConfig;
-import com.powsybl.sensitivity.SensitivityAnalysisParameters;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -55,18 +54,22 @@ class OpenSensitivityAnalysisParametersTest {
 
     @Test
     void testUpdateParametersThroughProvider() {
-        SensitivityAnalysisParameters parameters = new SensitivityAnalysisParameters();
         var extension = new OpenSensitivityAnalysisParameters();
-        parameters.addExtension(OpenSensitivityAnalysisParameters.class, extension);
-
         OpenSensitivityAnalysisProvider provider = new OpenSensitivityAnalysisProvider();
+
+        // Update all parameters
         provider.updateSpecificParameters(extension,
                 Map.of(DEBUG_DIR_PARAM_NAME, "/dummy/debug/dir",
-                        START_WITH_FROZEN_AC_EMULATION_PARAM_NAME, "false",
-                        THREAD_COUNT_PARAM_NAME, "3"));
-
+                       START_WITH_FROZEN_AC_EMULATION_PARAM_NAME, "false",
+                       THREAD_COUNT_PARAM_NAME, "3"));
         assertEquals("/dummy/debug/dir", extension.getDebugDir());
         assertEquals(3, extension.getThreadCount());
+        assertFalse(extension.isStartWithFrozenACEmulation());
+
+        // Update only one parameter
+        provider.updateSpecificParameters(extension, Map.of(THREAD_COUNT_PARAM_NAME, "4"));
+        assertEquals(4, extension.getThreadCount());
+        assertEquals("/dummy/debug/dir", extension.getDebugDir());
         assertFalse(extension.isStartWithFrozenACEmulation());
     }
 }
