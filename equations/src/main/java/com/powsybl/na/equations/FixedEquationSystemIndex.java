@@ -19,11 +19,9 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
 
     private int elementCount;
 
-    private final VariablePairing<V, E> variablePairing;
+    public final VariablePairing<V, E> variablePairing; // TO DO REMOVE public
 
     private final Map<Integer, List<Equation<V, E>>> allSortedEquationsMap;
-
-    private final Map<Integer, Equation<V, E>> allActiveSortedEquationsMap;
 
     private final Set<Variable<V>> deactivatedVariables;
 
@@ -31,12 +29,25 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
 
     protected boolean fixedEquationsIndexValid = false;
 
+    @Override
+    public void onEquationChange(SingleEquation<V, E> equation, EquationEventType eventType) {
+        super.onEquationChange(equation, eventType);
+        switch (eventType) {
+            case EQUATION_REMOVED, EQUATION_CREATED:
+                fixedEquationsIndexValid = false;
+                fixedVariablesIndexValid = false;
+                variablePairing.invalidatePairing();
+                //notifyEquationIndexOrderChange();
+                break;
+        }
+    }
+
     public FixedEquationSystemIndex(EquationSystem<V, E> equationSystem, VariablePairing<V, E> variablePairing) {
         super(equationSystem);
         this.variablePairing = variablePairing;
         this.allSortedEquationsMap = new TreeMap<>();
-        this.allActiveSortedEquationsMap = new TreeMap<>();
         this.deactivatedVariables = new HashSet<>();
+        this.elementCount = 0;
     }
 
     @Override
@@ -46,18 +57,26 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
             sortedVariablesToFind = sortedMapVariablesToFindRefCount.keySet().stream().sorted().toList();
             elementCount = equationSystem.getElementCount(variablePairing.getBlockIndexingElementType());
             rowCount = 0;
-            List<Variable<V>> variablesToProcess = new ArrayList<>(sortedVariablesToFind);
+            List<Variable<V>> variablesToProcess = new ArrayList<>(equationSystem.getVariableSet().getVariables());
+            // First storing every deactivated variables
+            variablesToProcess.stream()
+                    .filter(v -> !sortedVariablesToFind.contains(v))
+                    .forEach(deactivatedVariables::add);
+            // Then attributing a row to all variables (even inactive ones)
             for (int element = 0; element < elementCount; element++) {
                 for (V variableType : variablePairing.getVariablesToSortInBlockIndexing()) {
                     Variable<V> v = equationSystem.getVariable(element, variableType);
-                    v.setRow(rowCount++);
                     variablesToProcess.remove(v);
+                    v.setRow(rowCount++);
                 }
             }
             for (Variable<V> v : variablesToProcess) {
                 v.setRow(rowCount++);
             }
+            // Sorted variables to find stores only the active variables (as the classic EquationSystemIndex)
             sortedVariablesToFind = sortedMapVariablesToFindRefCount.keySet().stream().sorted(Comparator.comparingInt(Variable::getRow)).toList();
+
+            notifyEquationIndexOrderChange();
             variablesIndexValid = true;
             fixedVariablesIndexValid = true;
             LOGGER.debug("Fixed variables index updated ({} rows)", rowCount);
@@ -72,12 +91,16 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
     @Override
     protected void activateVariable(Variable<V> variable) {
         deactivatedVariables.remove(variable);
+        System.out.println("Just activated " + variable);
+        System.out.println("Remaining : " + deactivatedVariables);
     }
 
     @Override
     protected void deactivateVariableRow(Variable<V> variable) {
         // overrides variable row resetting of EquationSystemIndex
         deactivatedVariables.add(variable);
+        System.out.println("Just deactivated " + variable);
+        System.out.println("Now deactivated : " + deactivatedVariables);
     }
 
     public Set<Variable<V>> getDeactivatedVariables() {
@@ -86,26 +109,25 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
 
     @Override
     protected void updateEquationsToSolve() {
-        sortedSingleEquationsToSolve = sortedSetSingleEquationsToSolve.stream().toList();
-        if (!fixedEquationsIndexValid) {
-            sortedEquationArraysToSolve = equationSystem.getEquationArrays().stream().toList();
+        if (!equationsIndexValid) {
             sortedSingleEquationsToSolve = sortedSetSingleEquationsToSolve.stream().toList();
+            equationsIndexValid = true;
+        }
+        if (!fixedEquationsIndexValid) {
+            sortedEquationArraysToSolve = equationSystem.getEquationArrays().stream().toList(); // all equation arrays are always considered active
             allSortedEquationsMap.clear();
             columnCount = 0;
-            for (Variable<V> v : sortedVariablesToFind) {
+            for (Variable<V> v : equationSystem.getVariableSet().getVariables()) {
                 int column = v.getRow(); // Pairing the column to the same variable row
                 Set<Pair<E, Integer>> equationsInfo = variablePairing.getAlternativeEquations(v);
                 for (Pair<E, Integer> eqInfo : equationsInfo) {
                     Equation<V, E> eq = equationSystem.getEquation(eqInfo.getRight(), eqInfo.getLeft()).orElseThrow();
                     eq.setColumn(column);
                     allSortedEquationsMap.computeIfAbsent(column, k -> new ArrayList<>()).add(eq);
-                    if (eq.isActive()) {
-                        allActiveSortedEquationsMap.put(column, eq);
-                    }
                 }
                 columnCount++;
             }
-            equationsIndexValid = true;
+            notifyEquationIndexOrderChange();
             fixedEquationsIndexValid = true;
             LOGGER.info("Fixed equations index updated ({} columns)", columnCount);
         }
@@ -114,7 +136,7 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
     @Override
     public Equation<V, E> getEquationAtColumn(int column) {
         update();
-        return allActiveSortedEquationsMap.get(column);
+        return allSortedEquationsMap.get(column).stream().filter(Equation::isActive).findFirst().orElse(null);
     }
 
     public Map<Integer, List<Equation<V, E>>> getAllSortedEquationsMap() {

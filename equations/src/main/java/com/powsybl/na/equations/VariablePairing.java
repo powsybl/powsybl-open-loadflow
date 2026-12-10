@@ -28,6 +28,8 @@ public interface VariablePairing<V extends Enum<V> & Quantity, E extends Enum<E>
 
     Set<Pair<E, Integer>> getAlternativeEquations(Variable<V> v);
 
+    void invalidatePairing();
+
     @FunctionalInterface
     interface ControllerVariableConsumer<V extends Enum<V> & Quantity, E extends Enum<E> & Quantity> {
         void accept(E equationType, int equationElementNum, V variableType, int variableElementNum);

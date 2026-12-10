@@ -54,6 +54,7 @@ public class FixedJacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E>
             eq.der((variable, value, matrixElementIndex) -> 0);
         }
         for (EquationArray<V, E> eqArray : equationSystem.getEquationArrays()) {
+            eqArray.invalidateEquationDerivativeStructure();
             eqArray.der(null, true, true);
         }
         createFixedJacobianMatrix();
@@ -114,10 +115,9 @@ public class FixedJacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E>
         matrix = matrixFactory.create(rowCount, columnCount, estimatedNonZeroValueCount);
 
         MatrixColumnFiller matrixColumnFiller = new MatrixColumnFiller(rowCount);
-        for (Map.Entry<Integer, List<Equation<V, E>>> entry : fixedEquationSystemIndex.getAllSortedEquationsMap().entrySet()) {
-            int column = entry.getKey();
+        for (int column = 0; column < fixedEquationSystemIndex.getColumnCount(); column++) {
             matrixColumnFiller.reset();
-            List<Equation<V, E>> equations = entry.getValue();
+            List<Equation<V, E>> equations = fixedEquationSystemIndex.getAllSortedEquationsMap().getOrDefault(column, Collections.emptyList());
             for (Equation<V, E> eq : equations) {
                 // Replacing matrix element indices (equivalent to replacing one column to another place of the matrix)
                 int[] variableRows = eq.getVariableRowIndices();
@@ -126,6 +126,7 @@ public class FixedJacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E>
                     newMatrixElementIndices[i] = matrixColumnFiller.addZeroAndGetIndex(matrix, variableRows[i], column);
                 }
                 eq.replaceMatrixElementIndices(newMatrixElementIndices);
+                System.out.println("Replaced SAKTI : " + eq + " -> " + Arrays.toString(newMatrixElementIndices));
             }
             // Adding (if non existing) a zero in the diagonal for identity (used when the equation/variable pair is deactivated)
             int identityMatrixElementIndex = matrixColumnFiller.addZeroAndGetIndex(matrix, column, column);

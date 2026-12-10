@@ -39,6 +39,11 @@ public final class AcVariablePairing implements VariablePairing<AcVariableType, 
     }
 
     @Override
+    public void invalidatePairing() {
+        pairingValid = false;
+    }
+
+    @Override
     public AcVariableType variableType(AcEquationType equationType) {
         return switch (equationType) {
             case BUS_TARGET_P, BUS_TARGET_PHI, BUS_DISTR_SLACK_P -> AcVariableType.BUS_PHI;
@@ -73,7 +78,7 @@ public final class AcVariablePairing implements VariablePairing<AcVariableType, 
     public void buildVariablePairings() {
         Set<Pair<AcEquationType, Integer>> activeEquationInfos = new HashSet<>();
         Set<Pair<AcEquationType, Integer>> inactiveEquationInfos = new HashSet<>();
-
+        alternativeEquationsMap.clear();
         for (SingleEquation<AcVariableType, AcEquationType> eq : equationSystem.getEquations()) {
             (eq.isActive() ? activeEquationInfos : inactiveEquationInfos).add(Pair.of(eq.getType(), eq.getElementNum()));
         }
@@ -87,17 +92,25 @@ public final class AcVariablePairing implements VariablePairing<AcVariableType, 
             Variable<AcVariableType> variable = variableSet.getVariable(activeEq.getRight(), variableType(activeEq.getLeft()));
             Set<Pair<AcEquationType, Integer>> alternatives = alternativeEquationsMap.computeIfAbsent(variable, v -> new HashSet<>());
             alternatives.add(activeEq);
-            //System.out.println("Paired variable " + variable + " with equation " + activeEq);
+            System.out.println("Paired variable " + variable + " with active equation " + activeEq);
         }
         boolean everyVariableHasOneEquation = alternativeEquationsMap.values().stream().allMatch(s -> s.size() == 1);
         if (!everyVariableHasOneEquation) {
-            throw new PowsyblException("Error when pairing variables with equations"); // TO DO more clear error
+            alternativeEquationsMap.entrySet().stream()
+                    .filter(e -> e.getValue().size() != 1)
+                    .forEach(e -> System.out.println(e.getKey() + " is paired with " + e.getValue().size() + " active equation(s) :\n" + e.getValue().toString()));
+            throw new PowsyblException("Error when pairing variables with equations");
         }
         for (Pair<AcEquationType, Integer> inactiveEq : inactiveEquationInfos) {
             Variable<AcVariableType> variable = variableSet.getVariable(inactiveEq.getRight(), variableType(inactiveEq.getLeft()));
             Set<Pair<AcEquationType, Integer>> alternatives = alternativeEquationsMap.get(variable);
+            if (alternatives == null) { // If variable is inactive
+                // TO DO handle
+                alternativeEquationsMap.put(variable, new HashSet<>());
+                alternatives = alternativeEquationsMap.get(variable);
+            }
             alternatives.add(inactiveEq);
-            //System.out.println("Paired variable " + variable + " with equation " + inactiveEq);
+            System.out.println("Paired variable " + variable + " with inactive equation " + inactiveEq);
         }
         pairingValid = true;
     }

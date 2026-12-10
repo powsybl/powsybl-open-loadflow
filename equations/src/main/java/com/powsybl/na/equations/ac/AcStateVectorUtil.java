@@ -26,7 +26,7 @@ public final class AcStateVectorUtil {
     }
 
     public static void initStateVector(LfNetwork network, EquationSystem<AcVariableType, AcEquationType> equationSystem, VoltageInitializer initializer) {
-        double[] x = new double[equationSystem.getIndex().getSortedVariablesToFind().size()];
+        double[] x = new double[equationSystem.getIndex().getRowCount()];
         for (Variable<AcVariableType> v : equationSystem.getIndex().getSortedVariablesToFind()) {
             switch (v.getType()) {
                 case BUS_V:

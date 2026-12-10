@@ -529,7 +529,6 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
     }
 
     void invalidateEquationDerivativeStructure() {
-        equationDerivativeVector = null;
         matrixElementIndexes.reset();
     }
 
@@ -542,6 +541,9 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
              cellIndex++) {
             int row = equationDerivativeVector.rowsByCell[cellIndex];
             if (row != -1) {
+                if (row == 0) {
+                    System.out.println("Derive !!! " + equationDerivativeVector.valuesByCell[cellIndex] + " " + cellIndex);
+                }
                 fillMatrix(matrix, recomputeRows, column, row, elementNum, equationDerivativeVector.valuesByCell[cellIndex]);
             }
         }

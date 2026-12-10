@@ -83,7 +83,7 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
         listeners.forEach(listener -> listener.onEquationTermArrayChange(equationTermArray, termNum, changeType));
     }
 
-    private void notifyEquationIndexOrderChange() {
+    protected void notifyEquationIndexOrderChange() {
         listeners.forEach(EquationSystemIndexListener::onEquationIndexOrderChanged);
     }
 

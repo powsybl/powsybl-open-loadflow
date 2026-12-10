@@ -173,9 +173,7 @@ public class JacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
     }
 
     protected void updateDer(boolean termActiveStatusesHaveChanged) {
-
         Stopwatch stopwatch = Stopwatch.createStarted();
-
         matrix.reset();
         for (SingleEquation<V, E> eq : equationSystem.getIndex().getSortedSingleEquationsToSolve()) {
             eq.der((variable, value, matrixElementIndex) -> {
@@ -282,7 +280,14 @@ public class JacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
 
     /** Requires a square equation system. */
     public void solveTransposed(double[] b) {
-        getLUDecomposition().solveTransposed(b);
+        try {
+            getLUDecomposition().solveTransposed(b);
+        } catch (MatrixException e) {
+            matrix.print(System.out);
+            System.out.println(((FixedEquationSystemIndex) equationSystem.getIndex()).getDeactivatedVariables());
+            System.out.println(((FixedEquationSystemIndex) equationSystem.getIndex()).variablePairing.getAlternativeEquations(equationSystem.getIndex().getSortedVariablesToFind().getFirst()));
+            System.out.println(equationSystem.getIndex().getSortedSingleEquationsToSolve());
+        }
     }
 
     /** Requires a square equation system. */
