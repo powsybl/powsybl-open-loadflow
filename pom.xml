@@ -70,6 +70,7 @@
         <module>test</module>
         <module>open-loadflow</module>
         <module>open-reduction</module>
+        <module>open-stateestimation</module>
         <module>distribution-na</module>
     </modules>
 
@@ -153,6 +154,11 @@
             <dependency>
                 <groupId>${project.groupId}</groupId>
                 <artifactId>powsybl-open-reduction</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>powsybl-open-state-estimation</artifactId>
                 <version>${project.version}</version>
             </dependency>
 

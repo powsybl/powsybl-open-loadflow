@@ -7,6 +7,7 @@ PowSyBl Open Load Flow provides:
 - An open-source implementation of the [LoadFlow API from PowSyBl Core](inv:powsyblcore:*:*#simulation/loadflow/index), supporting DC and AC calculations.
 - An open-source implementation of the [SecurityAnalysis API from PowSyBl Core](inv:powsyblcore:*:*#simulation/security/index), supporting DC and AC calculations.
 - An open-source implementation of the [SensitivityAnalysis API from PowSyBl Core](inv:powsyblcore:*:*#simulation/sensitivity/index), supporting DC and AC calculations.
+- An open-source implementation of the [StateEstimation API from PowSyBl Core](inv:powsyblcore:*:*#simulation/state_estimation/index), supporting AC estimation by weighted least squares.
 
 Most of the code is written in Java. It only relies on native code for the [KLU](http://faculty.cse.tamu.edu/davis/suitesparse.html) sparse linear solver.
 Linux, Windows and MacOS are supported. KLU is distributed with license LGPL-2.1+.
@@ -53,6 +54,7 @@ loadflow/index.md
 security/index.md
 sensitivity/index.md
 reduction/index.md
+state_estimation/index.md
 detailed_models_description/index.md
 advanced_programming/index.md
 ```
