@@ -135,7 +135,6 @@ public class OpenSensitivityAnalysisProvider implements SensitivityAnalysisProvi
         ((OpenSensitivityAnalysisParameters) extension).update(properties);
     }
 
-
     private static ObjectMapper createObjectMapper() {
         return new ObjectMapper()
                 .registerModule(new ContingencyJsonModule())

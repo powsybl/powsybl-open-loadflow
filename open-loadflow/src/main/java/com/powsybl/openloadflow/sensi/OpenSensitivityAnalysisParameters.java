@@ -10,9 +10,6 @@ package com.powsybl.openloadflow.sensi;
 import com.powsybl.commons.config.ModuleConfig;
 import com.powsybl.commons.config.PlatformConfig;
 import com.powsybl.commons.extensions.AbstractExtension;
-import com.powsybl.na.network.SlackBusSelectionMode;
-import com.powsybl.openloadflow.OpenLoadFlowParameters;
-import com.powsybl.openloadflow.ac.solver.NewtonRaphsonStoppingCriteriaType;
 import com.powsybl.sensitivity.SensitivityAnalysisParameters;
 
 import java.util.List;
