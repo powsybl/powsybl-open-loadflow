@@ -130,6 +130,11 @@ public class OpenSensitivityAnalysisProvider implements SensitivityAnalysisProvi
         return OpenSensitivityAnalysisParameters.SPECIFIC_PARAMETERS_NAMES;
     }
 
+    @Override
+    public void updateSpecificParameters(Extension<SensitivityAnalysisParameters> extension, Map<String, String> properties) {
+        ((OpenSensitivityAnalysisParameters) extension).update(properties);
+    }
+
     private static ObjectMapper createObjectMapper() {
         return new ObjectMapper()
                 .registerModule(new ContingencyJsonModule())

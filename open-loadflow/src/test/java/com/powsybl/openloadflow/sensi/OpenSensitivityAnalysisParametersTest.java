@@ -18,6 +18,10 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.nio.file.FileSystem;
+import java.util.Map;
+
+import static com.powsybl.openloadflow.sensi.OpenSensitivityAnalysisParameters.*;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * @author Etienne Lesot {@literal <etienne.lesot at rte-france.com>}
@@ -46,5 +50,26 @@ class OpenSensitivityAnalysisParametersTest {
     void test() {
         OpenSensitivityAnalysisParameters parameters = OpenSensitivityAnalysisParameters.load(platformConfig);
         Assertions.assertEquals("/debugDir", parameters.getDebugDir());
+    }
+
+    @Test
+    void testUpdateParametersThroughProvider() {
+        var extension = new OpenSensitivityAnalysisParameters();
+        OpenSensitivityAnalysisProvider provider = new OpenSensitivityAnalysisProvider();
+
+        // Update all parameters
+        provider.updateSpecificParameters(extension,
+                Map.of(DEBUG_DIR_PARAM_NAME, "/dummy/debug/dir",
+                       START_WITH_FROZEN_AC_EMULATION_PARAM_NAME, "false",
+                       THREAD_COUNT_PARAM_NAME, "3"));
+        assertEquals("/dummy/debug/dir", extension.getDebugDir());
+        assertEquals(3, extension.getThreadCount());
+        assertFalse(extension.isStartWithFrozenACEmulation());
+
+        // Update only one parameter
+        provider.updateSpecificParameters(extension, Map.of(THREAD_COUNT_PARAM_NAME, "4"));
+        assertEquals(4, extension.getThreadCount());
+        assertEquals("/dummy/debug/dir", extension.getDebugDir());
+        assertFalse(extension.isStartWithFrozenACEmulation());
     }
 }
