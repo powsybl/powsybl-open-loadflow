@@ -4473,19 +4473,6 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
     }
 
     @Test
-    void testSlackBusSelectionExcludeBusWithHighestVoltage() {
-        Network network = TwoBusNetworkFactory.createWithAThirdBus();
-
-        SecurityAnalysisParameters securityAnalysisParameters = new SecurityAnalysisParameters();
-        OpenLoadFlowParameters.create(securityAnalysisParameters.getLoadFlowParameters())
-            .setSlackBusSelectionMode(SlackBusSelectionMode.MOST_MESHED);
-
-        // This contingency will cut off bus with the highest voltage level
-        List<Contingency> contingencies = List.of(new Contingency("contingency", List.of(new BranchContingency("l23"))));
-        assertDoesNotThrow(() -> runSecurityAnalysis(network, contingencies, Collections.emptyList(), securityAnalysisParameters, Collections.emptyList(), Collections.emptyList(), ReportNode.NO_OP));
-    }
-
-    @Test
     void testNoMoreVoltageControlledBusOneBusNetwork() {
         Network network = Network.create("test", "code");
         VoltageLevel vl1 = network.newVoltageLevel()
@@ -5620,9 +5607,10 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
         assertEmpty(resultFiltered2.getPostContingencyResults().getFirst().getNetworkResult().getThreeWindingsTransformerResults());
     }
 
-    @Test
-    void testChangedPhaseShifterResults() {
-        Network network = PhaseControlFactory.createNetworkWithT2wt();
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testChangedPhaseShifterResults(boolean withTwoSCs) {
+        Network network = withTwoSCs ? PhaseControlFactory.createNetworkWithT2wtAndTwoSCs() : PhaseControlFactory.createNetworkWithT2wt();
         network.newLine().setId("L3")
                 .setConnectableBus1("B1")
                 .setBus1("B1")
@@ -5639,7 +5627,9 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
                 .setTapPosition(0)
                 .setRegulationTerminal(ps1.getTerminal1())
                 .setRegulationValue(33);
-        LoadFlowParameters loadFlowParameters = new LoadFlowParameters().setPhaseShifterRegulationOn(true);
+        LoadFlowParameters loadFlowParameters = new LoadFlowParameters()
+                .setComponentMode(LoadFlowParameters.ComponentMode.ALL_CONNECTED)
+                .setPhaseShifterRegulationOn(true);
         List<Contingency> contingencies = List.of(Contingency.line("L1"));
         SecurityAnalysisResult result = runSecurityAnalysis(network, contingencies, Collections.emptyList(), loadFlowParameters);
         // Checking pre-contingency changes

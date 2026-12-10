@@ -248,7 +248,7 @@ public abstract class AbstractSecurityAnalysis<V extends Enum<V> & Quantity, E e
         List<OperatorStrategyResult> operatorStrategyResults = result.getOperatorStrategyResults();
         NetworkResult mergedPreContingencyNetworkResult = result.getPreContingencyResult().getNetworkResult();
         List<LimitViolation> preContingencyViolations = result.getPreContingencyResult().getLimitViolationsResult().getLimitViolations();
-        Collection<ChangedPhaseTapChanger> mergedChangedPhaseShifters = result.getPreContingencyResult().getChangedPhaseTapChangers();
+        Collection<ChangedPhaseTapChanger> mergedChangedPhaseShifters = new ArrayList<>(result.getPreContingencyResult().getChangedPhaseTapChangers());
 
         Map<String, PostContingencyResult> postContingencyResultMap = new LinkedHashMap<>();
         Map<String, OperatorStrategyResult> operatorStrategyResultMap = new LinkedHashMap<>();
