@@ -126,7 +126,6 @@ public class FixedJacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E>
                     newMatrixElementIndices[i] = matrixColumnFiller.addZeroAndGetIndex(matrix, variableRows[i], column);
                 }
                 eq.replaceMatrixElementIndices(newMatrixElementIndices);
-                System.out.println("Replaced SAKTI : " + eq + " -> " + Arrays.toString(newMatrixElementIndices));
             }
             // Adding (if non existing) a zero in the diagonal for identity (used when the equation/variable pair is deactivated)
             int identityMatrixElementIndex = matrixColumnFiller.addZeroAndGetIndex(matrix, column, column);

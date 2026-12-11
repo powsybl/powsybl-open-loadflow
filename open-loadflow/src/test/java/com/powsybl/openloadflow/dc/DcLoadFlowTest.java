@@ -624,7 +624,6 @@ class DcLoadFlowTest {
         parametersExt.setPlausibleActivePowerLimit(5000); // remove large generators from slack distribution to cause slack distribution failure
         network.getGenerator("B1-G").setTargetP(67.99); // Setting target P to have an initially almost balanced network
         ReportNode reportNode = ReportNode.newRootReportNode().withMessageTemplate("test").build();
-        System.out.println(network.getGenerator("B1-G").getId() + " has P = " + network.getGenerator("B1-G").getTargetP());
         var runParameters = LoadFlowRunParameters.getDefault()
                 .setParameters(parameters)
                 .setReportNode(reportNode);

@@ -374,7 +374,6 @@ class AcLoadFlowTransformerVoltageControlTest {
                     .setTargetDeadband(0)
                     .setRegulating(true);
 
-        System.out.println("build on server fails here");
         ReportNode rootReport = ReportNode.newRootReportNode()
                 .withResourceBundles(PowsyblTestReportResourceBundle.TEST_BASE_NAME)
                 .withMessageTemplate("testReport")

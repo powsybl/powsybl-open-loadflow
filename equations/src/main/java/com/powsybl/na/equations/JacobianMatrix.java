@@ -199,7 +199,7 @@ public class JacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
 
     private void updateValues(boolean termActiveStatusesHaveChanged) {
         updateDer(termActiveStatusesHaveChanged);
-        boolean allowIncrementalUpdate = !termActiveStatusesHaveChanged;
+        boolean allowIncrementalUpdate = true; //!termActiveStatusesHaveChanged;
         try {
             updateLu(allowIncrementalUpdate);
         } catch (MatrixException ex) {
@@ -280,14 +280,7 @@ public class JacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
 
     /** Requires a square equation system. */
     public void solveTransposed(double[] b) {
-        try {
-            getLUDecomposition().solveTransposed(b);
-        } catch (MatrixException e) {
-            matrix.print(System.out);
-            System.out.println(((FixedEquationSystemIndex) equationSystem.getIndex()).getDeactivatedVariables());
-            System.out.println(((FixedEquationSystemIndex) equationSystem.getIndex()).variablePairing.getAlternativeEquations(equationSystem.getIndex().getSortedVariablesToFind().getFirst()));
-            System.out.println(equationSystem.getIndex().getSortedSingleEquationsToSolve());
-        }
+        getLUDecomposition().solveTransposed(b);
     }
 
     /** Requires a square equation system. */
