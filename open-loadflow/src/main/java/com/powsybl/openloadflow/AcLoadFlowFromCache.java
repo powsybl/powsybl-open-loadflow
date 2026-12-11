@@ -82,14 +82,26 @@ public class AcLoadFlowFromCache extends AbstractLoadFlowFromCache<AcLoadFlowPar
         return new AcLoadFlowResult(value.getNetwork(), 0, 0, AcSolverStatus.CONVERGED, OuterLoopResult.stable(), slackBusActivePowerMismatch, distributedActivePower);
     }
 
-    public List<AcLoadFlowResult> run() {
-        NetworkCache.Entry<NetworkCache.LfInput, NetworkCache.AcLfValue> entry = NetworkCache.AC_LF_INSTANCE.get(network, new NetworkCache.LfInput(parameters));
-        List<NetworkCache.AcLfValue> values = entry.getValues();
-        if (values == null) {
-            values = initValues(entry);
+    List<AcLoadFlowResult> run(LoadFlowGlobalStats globalStats) {
+        globalStats.getNetworkLoadingStopwatch().start();
+        List<NetworkCache.AcLfValue> values;
+        try {
+            NetworkCache.Entry<NetworkCache.LfInput, NetworkCache.AcLfValue> entry = NetworkCache.AC_LF_INSTANCE.get(network, new NetworkCache.LfInput(parameters));
+            values = entry.getValues();
+            globalStats.setNetworkCacheUsed(values != null);
+            if (values == null) {
+                values = initValues(entry);
+            }
+        } finally {
+            globalStats.getNetworkLoadingStopwatch().stop();
         }
-        return values.stream()
-                .map(AcLoadFlowFromCache::run)
-                .collect(Collectors.toList());
+        globalStats.getEngineStopwatch().start();
+        try {
+            return values.stream()
+                    .map(AcLoadFlowFromCache::run)
+                    .collect(Collectors.toList());
+        } finally {
+            globalStats.getEngineStopwatch().stop();
+        }
     }
 }

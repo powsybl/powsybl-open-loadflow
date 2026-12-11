@@ -21,13 +21,28 @@ public class AcSolverResult {
 
     private final Map<Integer, Double> slackBusActivePowerMismatch;
 
+    private final double initialMismatchNorm;
+
+    private final double finalMismatchNorm;
+
     public AcSolverResult(AcSolverStatus status, int iterations, Map<Integer, Double> slackBusActivePowerMismatch) {
+        this(status, iterations, slackBusActivePowerMismatch, Double.NaN, Double.NaN);
+    }
+
+    /**
+     * @param initialMismatchNorm equations mismatch norm before the first iteration, NaN if not available
+     * @param finalMismatchNorm equations mismatch norm after the last iteration, NaN if not available
+     */
+    public AcSolverResult(AcSolverStatus status, int iterations, Map<Integer, Double> slackBusActivePowerMismatch,
+                          double initialMismatchNorm, double finalMismatchNorm) {
         if (iterations < 0) {
             throw new IllegalArgumentException("Invalid iteration value: " + iterations);
         }
         this.status = Objects.requireNonNull(status);
         this.iterations = iterations;
         this.slackBusActivePowerMismatch = slackBusActivePowerMismatch;
+        this.initialMismatchNorm = initialMismatchNorm;
+        this.finalMismatchNorm = finalMismatchNorm;
     }
 
     public AcSolverStatus getStatus() {
@@ -40,5 +55,13 @@ public class AcSolverResult {
 
     public Map<Integer, Double> getSlackBusActivePowerMismatch() {
         return slackBusActivePowerMismatch;
+    }
+
+    public double getInitialMismatchNorm() {
+        return initialMismatchNorm;
+    }
+
+    public double getFinalMismatchNorm() {
+        return finalMismatchNorm;
     }
 }

@@ -302,6 +302,7 @@ public class FastDecoupled extends AbstractAcSolver {
         int rangeIndex = getRangeForPhiSystemPart();
         AcSolverStatus status = AcSolverStatus.NO_CALCULATION;
         MutableInt iterations = new MutableInt();
+        double initialMismatchNorm;
 
         try (
             JacobianMatrixFastDecoupled jPhiRes = initPhiJacobianMatrix(rangeIndex);
@@ -313,6 +314,8 @@ public class FastDecoupled extends AbstractAcSolver {
             equationVector.minus(targetVector);
 
             NewtonRaphsonStoppingCriteria.TestResult initialTestResult = parameters.getStoppingCriteria().test(equationVector.getArray(), equationSystem);
+            initialMismatchNorm = initialTestResult.getNorm();
+            lastMismatchNorm = initialMismatchNorm;
 
             LOGGER.debug("|f(x0)|={}", initialTestResult.getNorm());
 
@@ -348,6 +351,7 @@ public class FastDecoupled extends AbstractAcSolver {
         // This solver does not support AC-DC networks. Thus, the LfNetwork contains only one synchronous component
         LfSynchronousNetwork lfScNetwork = network.getSynchronousNetworks().getFirst();
         double slackBusActivePowerMismatch = lfScNetwork.getSlackBuses().stream().mapToDouble(LfBus::getMismatchP).sum();
-        return new AcSolverResult(status, iterations.intValue(), Collections.singletonMap(lfScNetwork.getNumSC(), slackBusActivePowerMismatch));
+        return new AcSolverResult(status, iterations.intValue(), Collections.singletonMap(lfScNetwork.getNumSC(), slackBusActivePowerMismatch),
+                                  initialMismatchNorm, lastMismatchNorm);
     }
 }

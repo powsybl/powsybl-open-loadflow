@@ -7,6 +7,7 @@
  */
 package com.powsybl.openloadflow.ac;
 
+import com.google.common.base.Stopwatch;
 import com.google.common.collect.Lists;
 import com.powsybl.commons.report.ReportNode;
 import com.powsybl.na.equations.EquationSystem;
@@ -25,6 +26,7 @@ import com.powsybl.openloadflow.ac.solver.AcSolverFactory;
 import com.powsybl.openloadflow.ac.solver.AcSolverResult;
 import com.powsybl.openloadflow.ac.solver.AcSolverStatus;
 import com.powsybl.openloadflow.lf.LoadFlowEngine;
+import com.powsybl.openloadflow.lf.LoadFlowStats;
 import com.powsybl.openloadflow.lf.outerloop.OuterLoopResult;
 import com.powsybl.openloadflow.lf.outerloop.OuterLoopStatus;
 import com.powsybl.openloadflow.lf.util.LfReports;
@@ -71,6 +73,8 @@ public class AcLoadFlowEngine implements LoadFlowEngine<AcVariableType, AcEquati
         private AcOuterLoop lastUnrealisticStateFixingLoop;
 
         private AcOuterLoop lastUnstableOuterLoop;
+
+        private final LoadFlowStats stats = new LoadFlowStats();
     }
 
     /**
@@ -105,6 +109,8 @@ public class AcLoadFlowEngine implements LoadFlowEngine<AcVariableType, AcEquati
     private void runOuterLoop(AcOuterLoop outerLoop, AcOuterLoopContext outerLoopContext, AcSolver solver, RunningContext runningContext, boolean checkUnrealistic) {
         ReportNode olReportNode = LfReports.createOuterLoopReporter(outerLoopContext.getNetwork().getReportNode(), outerLoop.getName());
 
+        LoadFlowStats.OuterLoopStats outerLoopStats = runningContext.stats.getOrCreateOuterLoopStats(outerLoop.getName());
+
         // for each outer loop re-run solver until stabilization
         OuterLoopResult outerLoopResult;
         do {
@@ -114,7 +120,12 @@ public class AcLoadFlowEngine implements LoadFlowEngine<AcVariableType, AcEquati
             outerLoopContext.setIteration(outerLoopIteration.getValue());
             outerLoopContext.setOuterLoopTotalIterations(runningContext.outerLoopTotalIterations);
             outerLoopContext.setLastSolverResult(runningContext.lastSolverResult);
-            outerLoopResult = outerLoop.check(outerLoopContext, olReportNode);
+            outerLoopStats.getCheckStopwatch().start();
+            try {
+                outerLoopResult = outerLoop.check(outerLoopContext, olReportNode);
+            } finally {
+                outerLoopStats.getCheckStopwatch().stop();
+            }
             runningContext.lastOuterLoopResult = outerLoopResult;
 
             if (outerLoopResult.status() == OuterLoopStatus.UNSTABLE) {
@@ -125,15 +136,17 @@ public class AcLoadFlowEngine implements LoadFlowEngine<AcVariableType, AcEquati
 
                 // Keep track that this outer loop went through unstable state.
                 runningContext.lastUnstableOuterLoop = outerLoop;
+                runningContext.stats.setLastUnstableOuterLoop(outerLoop.getName());
 
                 // if not yet stable, restart solver
                 runningContext.lastSolverResult = runAcSolverAndCheckRealisticState(solver, new PreviousValueVoltageInitializer(), reportNode, checkUnrealistic,
-                        outerLoopContext.getLoadFlowContext().getParameters());
+                        outerLoopContext.getLoadFlowContext().getParameters(), runningContext.stats, outerLoopStats.getSolverStopwatch());
 
                 runningContext.nrTotalIterations.add(runningContext.lastSolverResult.getIterations());
                 runningContext.outerLoopTotalIterations++;
 
                 outerLoopIteration.increment();
+                outerLoopStats.incrementIterations();
             }
         } while (outerLoopResult.status() == OuterLoopStatus.UNSTABLE
                 && runningContext.lastSolverResult.getStatus() == AcSolverStatus.CONVERGED
@@ -148,7 +161,9 @@ public class AcLoadFlowEngine implements LoadFlowEngine<AcVariableType, AcEquati
             if (isStateUnrealistic) {
                 runningContext.lastSolverResult = new AcSolverResult(AcSolverStatus.UNREALISTIC_STATE,
                                                                      runningContext.lastSolverResult.getIterations(),
-                                                                     runningContext.lastSolverResult.getSlackBusActivePowerMismatch());
+                                                                     runningContext.lastSolverResult.getSlackBusActivePowerMismatch(),
+                                                                     runningContext.lastSolverResult.getInitialMismatchNorm(),
+                                                                     runningContext.lastSolverResult.getFinalMismatchNorm());
             }
         }
 
@@ -188,14 +203,43 @@ public class AcLoadFlowEngine implements LoadFlowEngine<AcVariableType, AcEquati
         return !busesOutOfNormalVoltageRange.isEmpty();
     }
 
+    /**
+     * @param outerLoopSolverStopwatch stopwatch of the outer loop having triggered this solver run, null for the initial run
+     */
     private AcSolverResult runAcSolverAndCheckRealisticState(AcSolver solver, VoltageInitializer voltageInitializer,
-                                                             ReportNode reportNode, boolean checkUnrealistic, AcLoadFlowParameters parameters) {
-        AcSolverResult result = solver.run(voltageInitializer, reportNode);
+                                                             ReportNode reportNode, boolean checkUnrealistic, AcLoadFlowParameters parameters,
+                                                             LoadFlowStats stats, Stopwatch outerLoopSolverStopwatch) {
+        AcSolverResult result = runAcSolver(solver, voltageInitializer, reportNode, stats, outerLoopSolverStopwatch);
 
         if (checkUnrealistic && result.getStatus() == AcSolverStatus.CONVERGED && isStateUnrealistic(reportNode, parameters.getMinNominalVoltageRealisticVoltageCheck())) {
-            result = new AcSolverResult(AcSolverStatus.UNREALISTIC_STATE, result.getIterations(), result.getSlackBusActivePowerMismatch());
+            result = new AcSolverResult(AcSolverStatus.UNREALISTIC_STATE, result.getIterations(), result.getSlackBusActivePowerMismatch(),
+                                        result.getInitialMismatchNorm(), result.getFinalMismatchNorm());
         }
 
+        return result;
+    }
+
+    private static AcSolverResult runAcSolver(AcSolver solver, VoltageInitializer voltageInitializer, ReportNode reportNode,
+                                              LoadFlowStats stats, Stopwatch outerLoopSolverStopwatch) {
+        // the initial solver run is the only one not triggered by an outer loop
+        boolean initialRun = outerLoopSolverStopwatch == null;
+        stats.getSolverStopwatch().start();
+        if (outerLoopSolverStopwatch != null) {
+            outerLoopSolverStopwatch.start();
+        }
+        AcSolverResult result;
+        try {
+            result = solver.run(voltageInitializer, reportNode);
+        } finally {
+            if (outerLoopSolverStopwatch != null) {
+                outerLoopSolverStopwatch.stop();
+            }
+            stats.getSolverStopwatch().stop();
+        }
+        if (initialRun) {
+            stats.setInitialMismatchNorm(result.getInitialMismatchNorm());
+        }
+        stats.setFinalMismatchNorm(result.getFinalMismatchNorm());
         return result;
     }
 
@@ -203,17 +247,26 @@ public class AcLoadFlowEngine implements LoadFlowEngine<AcVariableType, AcEquati
     public AcLoadFlowResult run() {
         LOGGER.info("Start AC loadflow on network {}", context.getNetwork());
 
+        RunningContext runningContext = new RunningContext();
+        runningContext.stats.setEngineRun(true);
+        runningContext.stats.setSolverType(solverFactory.getName());
+        runningContext.stats.getEngineStopwatch().start();
+
         ReportNode reportNode = context.getNetwork().getReportNode();
         VoltageInitializer voltageInitializer = context.getParameters().getVoltageInitializer();
         // in case of a DC voltage initializer, an DC equation system in created and equations are attached
         // to the network. It is important that DC init is done before AC equation system is created by
         // calling ACLoadContext.getEquationSystem to avoid DC equations overwrite AC ones in the network.
-        voltageInitializer.prepare(
-                context.getNetwork(),
-                context.getParameters().isVoltageInitReport() ? reportNode : ReportNode.NO_OP
-        );
+        runningContext.stats.getVoltageInitStopwatch().start();
+        try {
+            voltageInitializer.prepare(
+                    context.getNetwork(),
+                    context.getParameters().isVoltageInitReport() ? reportNode : ReportNode.NO_OP
+            );
+        } finally {
+            runningContext.stats.getVoltageInitStopwatch().stop();
+        }
 
-        RunningContext runningContext = new RunningContext();
         Map<Integer, Double> distributedActivePowerPerSc = new TreeMap<>();
         context.getNetwork().getSynchronousNetworks().forEach(lfScNetwork -> distributedActivePowerPerSc.put(lfScNetwork.getNumSC(), 0.0));
 
@@ -235,6 +288,17 @@ public class AcLoadFlowEngine implements LoadFlowEngine<AcVariableType, AcEquati
             return buildAcLoadFlowResult(runningContext, OuterLoopResult.stable(), distributedActivePowerPerSc);
         }
 
+        // create equation system and related objects if not already done (they are lazily created and may be reused)
+        runningContext.stats.getEquationSystemCreationStopwatch().start();
+        try {
+            context.getEquationSystem();
+            context.getJacobianMatrix();
+            context.getTargetVector();
+            context.getEquationVector();
+        } finally {
+            runningContext.stats.getEquationSystemCreationStopwatch().stop();
+        }
+
         AcSolver solver = solverFactory.create(context.getNetwork(),
                                                context.getParameters(),
                                                context.getEquationSystem(),
@@ -253,6 +317,8 @@ public class AcLoadFlowEngine implements LoadFlowEngine<AcVariableType, AcEquati
             var outerLoopContext = outerLoopAndContext.getRight();
             outerLoopContext.setLoadFlowContext(context);
             outerLoop.initialize(outerLoopContext);
+            // register active outer loops so that they appear in statistics even when never unstable
+            runningContext.stats.getOrCreateOuterLoopStats(outerLoop.getName());
         }
 
         if (context.getParameters().isDetailedReport()) {
@@ -282,7 +348,8 @@ public class AcLoadFlowEngine implements LoadFlowEngine<AcVariableType, AcEquati
         boolean checkUnrealisticStates = runningContext.lastUnrealisticStateFixingLoop == null;
 
         // initial solver run
-        runningContext.lastSolverResult = runAcSolverAndCheckRealisticState(solver, voltageInitializer, reportNode, checkUnrealisticStates, context.getParameters());
+        runningContext.lastSolverResult = runAcSolverAndCheckRealisticState(solver, voltageInitializer, reportNode, checkUnrealisticStates, context.getParameters(),
+                                                                            runningContext.stats, null);
 
         runningContext.nrTotalIterations.add(runningContext.lastSolverResult.getIterations());
 
@@ -352,13 +419,15 @@ public class AcLoadFlowEngine implements LoadFlowEngine<AcVariableType, AcEquati
     }
 
     private AcLoadFlowResult buildAcLoadFlowResult(RunningContext runningContext, OuterLoopResult outerLoopFinalResult, Map<Integer, Double> distributedActivePower) {
+        runningContext.stats.getEngineStopwatch().stop();
         AcLoadFlowResult result = new AcLoadFlowResult(context.getNetwork(),
                                                        runningContext.outerLoopTotalIterations,
                                                        runningContext.nrTotalIterations.getValue(),
                                                        runningContext.lastSolverResult.getStatus(),
                                                        outerLoopFinalResult,
                                                        runningContext.lastSolverResult.getSlackBusActivePowerMismatch(),
-                                                       distributedActivePower
+                                                       distributedActivePower,
+                                                       runningContext.stats
                                                        );
 
         final String acLoadflowCompleteMessage = "AC loadflow complete on network {} (result={})";

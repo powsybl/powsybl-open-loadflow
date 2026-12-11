@@ -125,7 +125,8 @@ public class OpenLoadFlowProvider implements LoadFlowProvider {
         }
     }
 
-    private LoadFlowResult runAc(Network network, LoadFlowParameters parameters, OpenLoadFlowParameters parametersExt, ReportNode reportNode) {
+    private LoadFlowResult runAc(Network network, LoadFlowParameters parameters, OpenLoadFlowParameters parametersExt, ReportNode reportNode,
+                                 LoadFlowGlobalStats globalStats) {
         GraphConnectivityFactory<LfBus, LfBranch> selectedConnectivityFactory = OpenLoadFlowParameters.getConnectivityFactory(parametersExt, connectivityFactory);
         AcLoadFlowParameters acParameters = OpenLoadFlowParameters.createAcParameters(network, parameters, parametersExt, matrixFactory, selectedConnectivityFactory);
         acParameters.setDetailedReport(parametersExt.getReportedFeatures().contains(OpenLoadFlowParameters.ReportedFeatures.NEWTON_RAPHSON_LOAD_FLOW));
@@ -137,14 +138,19 @@ public class OpenLoadFlowProvider implements LoadFlowProvider {
         List<AcLoadFlowResult> results;
         if (parametersExt.isNetworkCacheEnabled()) {
             results = new AcLoadFlowFromCache(network, parameters, parametersExt, acParameters, reportNode)
-                    .run();
+                    .run(globalStats);
         } else {
+            globalStats.getNetworkLoadingStopwatch().start();
             try (LfNetworkList lfNetworkList = Networks.loadWithReconnectableElements(network, new LfTopoConfig(), acParameters.getNetworkParameters(), reportNode)) {
+                globalStats.getNetworkLoadingStopwatch().stop();
+                globalStats.getEngineStopwatch().start();
                 results = AcLoadFlowEngine.run(lfNetworkList.getList(), acParameters);
+                globalStats.getEngineStopwatch().stop();
             }
         }
 
         // we reset the state if at least one component needs a network update.
+        globalStats.getNetworkUpdateStopwatch().start();
         boolean atLeastOneComponentHasToBeUpdated = results.stream().anyMatch(AcLoadFlowResult::isWithNetworkUpdate);
         if (atLeastOneComponentHasToBeUpdated || parametersExt.isAlwaysUpdateNetwork()) {
             Networks.resetState(network);
@@ -159,11 +165,15 @@ public class OpenLoadFlowProvider implements LoadFlowProvider {
             }
         }
 
-        List<LoadFlowResult.ComponentResult> componentResults = new ArrayList<>(results.size());
         for (AcLoadFlowResult result : results) {
             updateAcState(network, parameters, parametersExt, result, acParameters, atLeastOneComponentHasToBeUpdated);
+        }
+        globalStats.getNetworkUpdateStopwatch().stop();
 
+        List<LoadFlowResult.ComponentResult> componentResults = new ArrayList<>(results.size());
+        for (AcLoadFlowResult result : results) {
             final var status = result.toComponentResultStatus();
+            Map<String, String> metrics = OpenLoadFlowMetrics.buildComponentMetrics(result);
             List<LfSynchronousNetwork> lfScNetworks = result.getNetwork().getSynchronousNetworks();
 
             for (LfSynchronousNetwork lfScNetwork : lfScNetworks) {
@@ -173,7 +183,7 @@ public class OpenLoadFlowProvider implements LoadFlowProvider {
                         lfScNetwork.getNumSC(),
                         status.status(),
                         status.statusText(),
-                        Collections.emptyMap(), // metrics: can do better later on
+                        metrics,
                         result.getSolverIterations(),
                         referenceBusAndSlackBusResults.referenceBusId(),
                         referenceBusAndSlackBusResults.slackBusResultList(),
@@ -182,7 +192,7 @@ public class OpenLoadFlowProvider implements LoadFlowProvider {
         }
 
         boolean ok = results.stream().anyMatch(AcLoadFlowResult::isSuccess);
-        return new LoadFlowResultImpl(ok, Collections.emptyMap(), null, componentResults);
+        return new LoadFlowResultImpl(ok, Collections.emptyMap(), null, componentResults); // global metrics are set by caller
     }
 
     private static ReferenceBusAndSlackBusesResults buildReferenceBusAndSlackBusesResults(AbstractLoadFlowResult result, LfSynchronousNetwork lfScNetwork, LfNetwork.Validity validity) {
@@ -211,7 +221,8 @@ public class OpenLoadFlowProvider implements LoadFlowProvider {
         }
     }
 
-    private LoadFlowResult runDc(Network network, LoadFlowParameters parameters, OpenLoadFlowParameters parametersExt, ReportNode reportNode) {
+    private LoadFlowResult runDc(Network network, LoadFlowParameters parameters, OpenLoadFlowParameters parametersExt, ReportNode reportNode,
+                                 LoadFlowGlobalStats globalStats) {
 
         var dcParameters = OpenLoadFlowParameters.createDcParameters(network, parameters, parametersExt, matrixFactory, connectivityFactory, forcePhaseControlOffAndAddAngle1Var);
 
@@ -219,27 +230,38 @@ public class OpenLoadFlowProvider implements LoadFlowProvider {
         if (parametersExt.isNetworkCacheEnabled()) {
             var networkCacheDcEntry = NetworkCache.DC_LF_INSTANCE.findEntry(network, parametersExt.getNetworkCacheScope()).orElse(null);
             if (networkCacheDcEntry == null || networkCacheDcEntry.getValues() == null || networkCacheDcEntry.getValues().stream().anyMatch(NetworkCache.AbstractValue::isTopologyUpdated)) {
+                globalStats.getNetworkUpdateStopwatch().start();
                 Networks.resetState(network); // reset state only if new NetworkCache has to be created or if topology has been updated
+                globalStats.getNetworkUpdateStopwatch().stop();
             }
             results = new DcLoadFlowFromCache(network, parameters, parametersExt, dcParameters, reportNode)
-                    .run();
+                    .run(globalStats);
             NetworkCache.DC_LF_INSTANCE.findEntry(network, parametersExt.getNetworkCacheScope()).orElseThrow().setPause(true);
         } else {
-            results = DcLoadFlowEngine.run(network, new LfNetworkLoaderImpl(), dcParameters, reportNode);
+            globalStats.getNetworkLoadingStopwatch().start();
+            List<LfNetwork> lfNetworks = LfNetwork.load(network, new LfNetworkLoaderImpl(), dcParameters.getNetworkParameters(), reportNode);
+            globalStats.getNetworkLoadingStopwatch().stop();
+            globalStats.getEngineStopwatch().start();
+            results = DcLoadFlowEngine.run(lfNetworks, dcParameters);
+            globalStats.getEngineStopwatch().stop();
+            globalStats.getNetworkUpdateStopwatch().start();
             Networks.resetState(network);
+            globalStats.getNetworkUpdateStopwatch().stop();
         }
 
         List<LoadFlowResult.ComponentResult> componentsResult = results.stream()
-            .map(r -> processResult(network, r, parameters, parametersExt, dcParameters.getNetworkParameters().isBreakers()))
+            .map(r -> processResult(network, r, parameters, parametersExt, dcParameters.getNetworkParameters().isBreakers(), globalStats))
             .toList();
         boolean ok = results.stream().anyMatch(DcLoadFlowResult::isSuccess);
         if (parametersExt.isNetworkCacheEnabled()) {
             NetworkCache.DC_LF_INSTANCE.findEntry(network, parametersExt.getNetworkCacheScope()).orElseThrow().setPause(false);
         }
-        return new LoadFlowResultImpl(ok, Collections.emptyMap(), null, componentsResult);
+        return new LoadFlowResultImpl(ok, Collections.emptyMap(), null, componentsResult); // global metrics are set by caller
     }
 
-    private LoadFlowResult.ComponentResult processResult(Network network, DcLoadFlowResult result, LoadFlowParameters parameters, OpenLoadFlowParameters parametersExt, boolean breakers) {
+    private LoadFlowResult.ComponentResult processResult(Network network, DcLoadFlowResult result, LoadFlowParameters parameters, OpenLoadFlowParameters parametersExt,
+                                                         boolean breakers, LoadFlowGlobalStats globalStats) {
+        globalStats.getNetworkUpdateStopwatch().start();
         if (result.isSuccess() && parameters.isWriteSlackBus()) {
             SlackTerminal.reset(network);
         }
@@ -262,6 +284,7 @@ public class OpenLoadFlowProvider implements LoadFlowProvider {
             // zero or low impedance branch flows computation
             computeZeroImpedanceFlows(result.getNetwork(), LoadFlowModel.DC, parameters.getDcPowerFactor());
         }
+        globalStats.getNetworkUpdateStopwatch().stop();
 
         // DC load flow does not support AC-DC network. Thus, there is only one synchronous network in the LfNetwork
         LfSynchronousNetwork lfScNetwork = result.getNetwork().getSynchronousNetworks().getFirst();
@@ -272,7 +295,7 @@ public class OpenLoadFlowProvider implements LoadFlowProvider {
                 lfScNetwork.getNumSC(),
                 status.status(),
                 status.statusText(),
-                Collections.emptyMap(), // metrics: can do better later on
+                OpenLoadFlowMetrics.buildComponentMetrics(result),
                 0, // iterationCount
                 referenceBusAndSlackBusesResults.referenceBusId(),
                 referenceBusAndSlackBusesResults.slackBusResultList(),
@@ -301,13 +324,15 @@ public class OpenLoadFlowProvider implements LoadFlowProvider {
             OpenLoadFlowParameters parametersExt = OpenLoadFlowParameters.get(parameters);
             OpenLoadFlowParameters.log(parameters, parametersExt);
 
-            LoadFlowResult result = parameters.isDc() ? runDc(network, parameters, parametersExt, lfReportNode)
-                                                      : runAc(network, parameters, parametersExt, lfReportNode);
+            LoadFlowGlobalStats globalStats = new LoadFlowGlobalStats();
+            LoadFlowResult result = parameters.isDc() ? runDc(network, parameters, parametersExt, lfReportNode, globalStats)
+                                                      : runAc(network, parameters, parametersExt, lfReportNode, globalStats);
 
             stopwatch.stop();
             LOGGER.info(Markers.PERFORMANCE_MARKER, "Load flow ran in {} ms", stopwatch.elapsed(TimeUnit.MILLISECONDS));
 
-            return result;
+            return new LoadFlowResultImpl(result.isOk(), OpenLoadFlowMetrics.buildGlobalMetrics(globalStats, stopwatch),
+                                          result.getLogs(), result.getComponentResults());
         }, computationManager.getExecutor());
     }
 

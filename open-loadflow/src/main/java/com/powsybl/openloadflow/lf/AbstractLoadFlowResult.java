@@ -24,10 +24,12 @@ public abstract class AbstractLoadFlowResult implements LoadFlowResult {
     protected final int outerLoopIterations;
     protected final OuterLoopResult outerLoopResult;
     protected final Map<Integer, Double> distributedActivePower;
+    protected final LoadFlowStats stats;
 
     protected AbstractLoadFlowResult(LfNetwork network, Map<Integer, Double> slackBusActivePowerMismatch, int outerLoopIterations,
-                                     OuterLoopResult outerLoopResult, Map<Integer, Double> distributedActivePower) {
+                                     OuterLoopResult outerLoopResult, Map<Integer, Double> distributedActivePower, LoadFlowStats stats) {
         this.network = Objects.requireNonNull(network);
+        this.stats = Objects.requireNonNull(stats);
         this.slackBusActivePowerMismatch = slackBusActivePowerMismatch;
         this.outerLoopIterations = outerLoopIterations;
         this.outerLoopResult = Objects.requireNonNull(outerLoopResult);
@@ -46,6 +48,13 @@ public abstract class AbstractLoadFlowResult implements LoadFlowResult {
 
     public double getSlackBusActivePowerMismatch(int numSc) {
         return slackBusActivePowerMismatch.get(numSc);
+    }
+
+    /**
+     * Raw statistics of the engine run having produced this result.
+     */
+    public LoadFlowStats getStats() {
+        return stats;
     }
 
     public int getOuterLoopIterations() {

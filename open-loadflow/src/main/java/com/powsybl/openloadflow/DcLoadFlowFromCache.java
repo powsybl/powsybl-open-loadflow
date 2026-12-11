@@ -72,14 +72,26 @@ public class DcLoadFlowFromCache extends AbstractLoadFlowFromCache<DcLoadFlowPar
         return new DcLoadFlowResult(value.getNetwork(), 0, true, OuterLoopResult.stable(), 0d, 0d);
     }
 
-    public List<DcLoadFlowResult> run() {
-        NetworkCache.Entry<NetworkCache.LfInput, NetworkCache.DcLfValue> entry = NetworkCache.DC_LF_INSTANCE.get(network, new NetworkCache.LfInput(parameters));
-        List<NetworkCache.DcLfValue> values = entry.getValues();
-        if (values == null) {
-            values = initValues(entry);
+    List<DcLoadFlowResult> run(LoadFlowGlobalStats globalStats) {
+        globalStats.getNetworkLoadingStopwatch().start();
+        List<NetworkCache.DcLfValue> values;
+        try {
+            NetworkCache.Entry<NetworkCache.LfInput, NetworkCache.DcLfValue> entry = NetworkCache.DC_LF_INSTANCE.get(network, new NetworkCache.LfInput(parameters));
+            values = entry.getValues();
+            globalStats.setNetworkCacheUsed(values != null);
+            if (values == null) {
+                values = initValues(entry);
+            }
+        } finally {
+            globalStats.getNetworkLoadingStopwatch().stop();
         }
-        return values.stream()
-                .map(DcLoadFlowFromCache::run)
-                .collect(Collectors.toList());
+        globalStats.getEngineStopwatch().start();
+        try {
+            return values.stream()
+                    .map(DcLoadFlowFromCache::run)
+                    .collect(Collectors.toList());
+        } finally {
+            globalStats.getEngineStopwatch().stop();
+        }
     }
 }

@@ -12,6 +12,7 @@ import com.powsybl.na.commons.PerUnit;
 import com.powsybl.na.network.LfNetwork;
 import com.powsybl.openloadflow.ac.solver.AcSolverStatus;
 import com.powsybl.openloadflow.lf.AbstractLoadFlowResult;
+import com.powsybl.openloadflow.lf.LoadFlowStats;
 import com.powsybl.openloadflow.lf.outerloop.OuterLoopResult;
 import com.powsybl.openloadflow.lf.outerloop.OuterLoopStatus;
 
@@ -41,7 +42,15 @@ public class AcLoadFlowResult extends AbstractLoadFlowResult {
     public AcLoadFlowResult(LfNetwork network, int outerLoopIterations, int solverIterations,
                             AcSolverStatus solverStatus, OuterLoopResult outerLoopResult,
                             Map<Integer, Double> slackBusActivePowerMismatch, Map<Integer, Double> distributedActivePower) {
-        super(network, slackBusActivePowerMismatch, outerLoopIterations, outerLoopResult, distributedActivePower);
+        this(network, outerLoopIterations, solverIterations, solverStatus, outerLoopResult, slackBusActivePowerMismatch,
+             distributedActivePower, new LoadFlowStats());
+    }
+
+    public AcLoadFlowResult(LfNetwork network, int outerLoopIterations, int solverIterations,
+                            AcSolverStatus solverStatus, OuterLoopResult outerLoopResult,
+                            Map<Integer, Double> slackBusActivePowerMismatch, Map<Integer, Double> distributedActivePower,
+                            LoadFlowStats stats) {
+        super(network, slackBusActivePowerMismatch, outerLoopIterations, outerLoopResult, distributedActivePower, stats);
         this.solverIterations = solverIterations;
         this.solverStatus = Objects.requireNonNull(solverStatus);
     }

@@ -39,6 +39,11 @@ public abstract class AbstractAcSolver implements AcSolver {
 
     protected boolean detailedReport;
 
+    /**
+     * Mismatch norm of the last stopping criteria test, to be reset at the beginning of each solver run.
+     */
+    protected double lastMismatchNorm = Double.NaN;
+
     protected record MismatchInfo(int column, AcEquationType equationType, double mismatch) { }
 
     public static final List<AcEquationType> REPORTED_AC_EQUATION_TYPES = List.of(AcEquationType.BUS_TARGET_P, AcEquationType.BUS_TARGET_Q, AcEquationType.BUS_TARGET_V);
@@ -108,6 +113,7 @@ public abstract class AbstractAcSolver implements AcSolver {
     }
 
     protected AcSolverStatus reportAndReturnStatus(Logger logger, NewtonRaphsonStoppingCriteria.TestResult testResult, ReportNode iterationReportNode) {
+        lastMismatchNorm = testResult.getNorm();
         logger.debug("|f(x)|={}", testResult.getNorm());
         if (detailedReport) {
             LfReports.reportSolverNorm(iterationReportNode, testResult.getNorm());
