@@ -107,6 +107,7 @@ public class NewtonRaphson extends AbstractAcSolver {
         Vectors.minus(equationVector.getArray(), targetVector.getArray());
 
         NewtonRaphsonStoppingCriteria.TestResult initialTestResult = parameters.getStoppingCriteria().test(equationVector.getArray(), equationSystem);
+        lastMismatchNorm = initialTestResult.getNorm();
         StateVectorScaling svScaling = StateVectorScaling.fromMode(parameters, initialTestResult);
 
         LOGGER.debug("|f(x0)|={}", initialTestResult.getNorm());
@@ -143,6 +144,6 @@ public class NewtonRaphson extends AbstractAcSolver {
             slackBusActivePowerMismatch.put(lfScNetwork.getNumSC(), lfScNetwork.getSlackBuses().stream().mapToDouble(LfBus::getMismatchP).sum());
         }
 
-        return new AcSolverResult(status, iterations.getValue(), slackBusActivePowerMismatch);
+        return new AcSolverResult(status, iterations.getValue(), slackBusActivePowerMismatch, initialTestResult.getNorm(), lastMismatchNorm);
     }
 }

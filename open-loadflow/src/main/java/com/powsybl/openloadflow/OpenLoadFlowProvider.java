@@ -173,7 +173,7 @@ public class OpenLoadFlowProvider implements LoadFlowProvider {
                         lfScNetwork.getNumSC(),
                         status.status(),
                         status.statusText(),
-                        Collections.emptyMap(), // metrics: can do better later on
+                        OpenLoadFlowMetrics.buildComponentMetrics(result),
                         result.getSolverIterations(),
                         referenceBusAndSlackBusResults.referenceBusId(),
                         referenceBusAndSlackBusResults.slackBusResultList(),
@@ -272,7 +272,7 @@ public class OpenLoadFlowProvider implements LoadFlowProvider {
                 lfScNetwork.getNumSC(),
                 status.status(),
                 status.statusText(),
-                Collections.emptyMap(), // metrics: can do better later on
+                OpenLoadFlowMetrics.buildComponentMetrics(result),
                 0, // iterationCount
                 referenceBusAndSlackBusesResults.referenceBusId(),
                 referenceBusAndSlackBusesResults.slackBusResultList(),
@@ -307,7 +307,7 @@ public class OpenLoadFlowProvider implements LoadFlowProvider {
             stopwatch.stop();
             LOGGER.info(Markers.PERFORMANCE_MARKER, "Load flow ran in {} ms", stopwatch.elapsed(TimeUnit.MILLISECONDS));
 
-            return result;
+            return new LoadFlowResultImpl(result.isOk(), OpenLoadFlowMetrics.buildGlobalMetrics(stopwatch), result.getLogs(), result.getComponentResults());
         }, computationManager.getExecutor());
     }
 

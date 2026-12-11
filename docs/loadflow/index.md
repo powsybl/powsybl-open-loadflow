@@ -7,6 +7,7 @@ hidden: true
 ---
 loadflow.md
 parameters.md
+metrics.md
 ```
 
 The load flow computation implements the Powsybl core loadflow API.

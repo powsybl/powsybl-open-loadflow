@@ -11,6 +11,7 @@ import com.powsybl.loadflow.LoadFlowResult;
 import com.powsybl.na.commons.PerUnit;
 import com.powsybl.na.network.LfNetwork;
 import com.powsybl.openloadflow.lf.AbstractLoadFlowResult;
+import com.powsybl.openloadflow.lf.LoadFlowStats;
 import com.powsybl.openloadflow.lf.outerloop.OuterLoopResult;
 import com.powsybl.openloadflow.lf.outerloop.OuterLoopStatus;
 
@@ -28,12 +29,18 @@ public class DcLoadFlowResult extends AbstractLoadFlowResult {
     }
 
     public DcLoadFlowResult(LfNetwork network, int outerLoopIterations, boolean solverSuccess, OuterLoopResult outerLoopResult, double slackBusActivePowerMismatch, double distributedActivePower) {
+        this(network, outerLoopIterations, solverSuccess, outerLoopResult, slackBusActivePowerMismatch, distributedActivePower, null);
+    }
+
+    public DcLoadFlowResult(LfNetwork network, int outerLoopIterations, boolean solverSuccess, OuterLoopResult outerLoopResult,
+                            double slackBusActivePowerMismatch, double distributedActivePower, LoadFlowStats stats) {
         super(network,
                 // DC load flow does not support AC-DC network. Thus, there is only one synchronous network in the LfNetwork
                 Collections.singletonMap(network.getSynchronousNetworks().getFirst().getNumSC(), slackBusActivePowerMismatch),
                 outerLoopIterations,
                 outerLoopResult,
-                Collections.singletonMap(network.getSynchronousNetworks().getFirst().getNumSC(), distributedActivePower)
+                Collections.singletonMap(network.getSynchronousNetworks().getFirst().getNumSC(), distributedActivePower),
+                stats
         );
         this.solverSuccess = solverSuccess;
     }
