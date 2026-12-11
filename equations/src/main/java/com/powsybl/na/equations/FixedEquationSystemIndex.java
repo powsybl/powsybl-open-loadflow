@@ -15,14 +15,16 @@ import java.util.*;
 public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E> & Quantity>
         extends EquationSystemIndex<V, E> {
 
-    private static final Logger LOGGER = LoggerFactory.getLogger(EquationSystemIndex.class);
+    private static final Logger LOGGER = LoggerFactory.getLogger(FixedEquationSystemIndex.class);
 
     private int elementCount;
 
-    public final VariablePairing<V, E> variablePairing; // TO DO REMOVE public
+    private final VariablePairing<V, E> variablePairing;
 
     private final Map<Integer, List<Equation<V, E>>> allSortedEquationsMap;
 
+    // Since variable rows are fixed, the only way to know which one are deactivated is to store them
+    // Deactivated variables are tracked to be replaced by identity elements in the fixed jacobian matrix
     private final Set<Variable<V>> deactivatedVariables;
 
     protected boolean fixedVariablesIndexValid = false;
@@ -52,10 +54,6 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
 
     @Override
     protected void updateVariablesToFind() {
-        if (!variablesIndexValid) {
-            sortedVariablesToFind = sortedMapVariablesToFindRefCount.keySet().stream().toList();
-            variablesIndexValid = true;
-        }
         if (!fixedVariablesIndexValid) {
             deactivatedVariables.clear();
             elementCount = equationSystem.getElementCount(variablePairing.getBlockIndexingElementType());
@@ -65,6 +63,7 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
             deactivatedVariables.addAll(variablesToProcess);
             deactivatedVariables.removeAll(sortedMapVariablesToFindRefCount.keySet());
             // Then attributing a row to all variables (even inactive ones)
+            // starting by the block indexing types (e.g. BUS_TARGET_PHI and BUS_TARGET_V for each element)
             for (int element = 0; element < elementCount; element++) {
                 for (V variableType : variablePairing.getVariablesToSortInBlockIndexing()) {
                     Variable<V> v = equationSystem.getVariable(element, variableType);
@@ -72,15 +71,18 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
                     v.setRow(rowCount++);
                 }
             }
+            // Then every other variables
             for (Variable<V> v : variablesToProcess) {
                 v.setRow(rowCount++);
             }
-            // Sorted variables to find stores only the active variables (as the classic EquationSystemIndex)
-            sortedVariablesToFind = sortedMapVariablesToFindRefCount.keySet().stream().sorted(Comparator.comparingInt(Variable::getRow)).toList();
             notifyEquationIndexOrderChange();
-            variablesIndexValid = true;
             fixedVariablesIndexValid = true;
             LOGGER.debug("Fixed variables index updated ({} rows)", rowCount);
+        }
+        if (!variablesIndexValid) {
+            // Sorted variables to find stores only the active variables (as the classic EquationSystemIndex)
+            sortedVariablesToFind = sortedMapVariablesToFindRefCount.keySet().stream().sorted(Comparator.comparingInt(Variable::getRow)).toList();
+            variablesIndexValid = true;
         }
     }
 

@@ -62,19 +62,6 @@ public final class AcVariablePairing implements VariablePairing<AcVariableType, 
         return ElementType.BUS;
     }
 
-    public List<AcEquationType> equationTypes(AcVariableType variableType) {
-        return switch (variableType) {
-            case AcVariableType.BUS_PHI -> List.of(BUS_TARGET_P, BUS_TARGET_PHI, BUS_DISTR_SLACK_P);
-            case AcVariableType.BUS_V -> List.of(BUS_TARGET_Q, BUS_TARGET_V, DISTR_Q);
-            case AcVariableType.DUMMY_P -> List.of(DUMMY_TARGET_P, ZERO_PHI);
-            case AcVariableType.DUMMY_Q -> List.of(DUMMY_TARGET_Q, ZERO_V);
-            default -> Collections.emptyList();
-        };
-    }
-
-    private record EquationInfo(AcEquationType equationType, int elementNum) {
-    }
-
     public void buildVariablePairings() {
         Set<Pair<AcEquationType, Integer>> activeEquationInfos = new HashSet<>();
         Set<Pair<AcEquationType, Integer>> inactiveEquationInfos = new HashSet<>();
@@ -102,12 +89,7 @@ public final class AcVariablePairing implements VariablePairing<AcVariableType, 
         }
         for (Pair<AcEquationType, Integer> inactiveEq : inactiveEquationInfos) {
             Variable<AcVariableType> variable = variableSet.getVariable(inactiveEq.getRight(), variableType(inactiveEq.getLeft()));
-            Set<Pair<AcEquationType, Integer>> alternatives = alternativeEquationsMap.get(variable);
-            if (alternatives == null) { // If variable is inactive
-                // TO DO handle
-                alternativeEquationsMap.put(variable, new HashSet<>());
-                alternatives = alternativeEquationsMap.get(variable);
-            }
+            Set<Pair<AcEquationType, Integer>> alternatives = alternativeEquationsMap.computeIfAbsent(variable, v -> new HashSet<>());
             alternatives.add(inactiveEq);
         }
         pairingValid = true;
