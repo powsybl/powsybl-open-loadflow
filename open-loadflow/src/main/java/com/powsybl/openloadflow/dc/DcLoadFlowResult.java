@@ -29,7 +29,7 @@ public class DcLoadFlowResult extends AbstractLoadFlowResult {
     }
 
     public DcLoadFlowResult(LfNetwork network, int outerLoopIterations, boolean solverSuccess, OuterLoopResult outerLoopResult, double slackBusActivePowerMismatch, double distributedActivePower) {
-        this(network, outerLoopIterations, solverSuccess, outerLoopResult, slackBusActivePowerMismatch, distributedActivePower, new LoadFlowStats());
+        this(network, outerLoopIterations, solverSuccess, outerLoopResult, slackBusActivePowerMismatch, distributedActivePower, null);
     }
 
     public DcLoadFlowResult(LfNetwork network, int outerLoopIterations, boolean solverSuccess, OuterLoopResult outerLoopResult,

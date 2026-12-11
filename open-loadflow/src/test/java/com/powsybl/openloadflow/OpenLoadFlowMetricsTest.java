@@ -16,6 +16,7 @@ import com.powsybl.loadflow.LoadFlowResult;
 import com.powsybl.na.test.CommonTestConfig;
 import com.powsybl.na.test.ServiceParameterResolver;
 import com.powsybl.na.test.networks.EurostagFactory;
+import com.powsybl.openloadflow.ac.outerloop.DistributedSlackOuterLoop;
 import com.powsybl.openloadflow.ac.outerloop.ReactiveLimitsOuterLoop;
 import com.powsybl.openloadflow.ac.solver.FastDecoupledFactory;
 import com.powsybl.openloadflow.ac.solver.NewtonRaphsonFactory;
@@ -25,8 +26,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.math.BigDecimal;
 import java.util.Map;
+import java.util.Set;
 
 import static com.powsybl.openloadflow.OpenLoadFlowMetrics.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -58,123 +59,57 @@ class OpenLoadFlowMetricsTest {
         NetworkCache.DC_LF_INSTANCE.clear();
     }
 
-    private static BigDecimal time(Map<String, String> metrics, String key) {
-        String value = metrics.get(key);
-        assertNotNull(value, "Missing metric " + key);
-        BigDecimal time = new BigDecimal(value);
-        assertTrue(time.signum() >= 0, "Negative time " + key + "=" + value);
-        return time;
-    }
-
-    private static void assertGlobalMetrics(LoadFlowResult result, boolean networkCacheUsed) {
-        Map<String, String> metrics = result.getMetrics();
-        BigDecimal sum = time(metrics, GLOBAL_NETWORK_LOADING_TIME)
-                .add(time(metrics, GLOBAL_ENGINE_TIME))
-                .add(time(metrics, GLOBAL_NETWORK_UPDATE_TIME))
-                .add(time(metrics, GLOBAL_OTHER_TIME));
-        assertEquals(0, time(metrics, GLOBAL_TOTAL_TIME).compareTo(sum));
-        assertEquals(Boolean.toString(networkCacheUsed), metrics.get(GLOBAL_NETWORK_CACHE_USED));
-        assertEquals(6, metrics.size());
-    }
-
-    private static void assertComponentTimesAndIterations(LoadFlowResult.ComponentResult componentResult) {
-        Map<String, String> metrics = componentResult.getMetrics();
-        BigDecimal engineTime = time(metrics, COMPONENT_ENGINE_TIME);
-        BigDecimal solverTime = time(metrics, COMPONENT_SOLVER_TIME);
-        assertTrue(solverTime.compareTo(engineTime) <= 0);
-
-        int outerLoopIterations = Integer.parseInt(metrics.get(COMPONENT_OUTER_LOOP_ITERATIONS));
-        int sumOuterLoopIterations = 0;
-        BigDecimal sumOuterLoopSolverTime = BigDecimal.ZERO;
-        BigDecimal sumOuterLoopCheckTime = BigDecimal.ZERO;
-        for (String key : metrics.keySet()) {
-            if (key.startsWith(COMPONENT_OUTER_LOOP_PREFIX) && key.endsWith(".iterations") && !key.equals(COMPONENT_OUTER_LOOP_ITERATIONS)) {
-                String name = key.substring(COMPONENT_OUTER_LOOP_PREFIX.length(), key.length() - ".iterations".length());
-                sumOuterLoopIterations += Integer.parseInt(metrics.get(key));
-                sumOuterLoopCheckTime = sumOuterLoopCheckTime.add(time(metrics, componentOuterLoopCheckTimeKey(name)));
-                sumOuterLoopSolverTime = sumOuterLoopSolverTime.add(time(metrics, componentOuterLoopSolverTimeKey(name)));
-            }
-        }
-        assertEquals(outerLoopIterations, sumOuterLoopIterations);
-        assertTrue(sumOuterLoopSolverTime.compareTo(solverTime) <= 0);
-        BigDecimal voltageInitTime = time(metrics, COMPONENT_VOLTAGE_INIT_TIME);
-        BigDecimal equationSystemCreationTime = time(metrics, COMPONENT_EQUATION_SYSTEM_CREATION_TIME);
-        assertTrue(solverTime.add(sumOuterLoopCheckTime).add(voltageInitTime).add(equationSystemCreationTime).compareTo(engineTime) <= 0);
-        assertEquals(outerLoopIterations > 0, metrics.containsKey(COMPONENT_OUTER_LOOP_LAST_UNSTABLE));
+    private Map<String, String> runAndGetComponentMetrics(Network network) {
+        LoadFlowResult result = loadFlowRunner.run(network, parameters);
+        assertTrue(result.isFullyConverged());
+        assertEquals(Set.of(GLOBAL_TOTAL_TIME), result.getMetrics().keySet());
+        return result.getComponentResults().getFirst().getMetrics();
     }
 
     @ParameterizedTest
     @ValueSource(strings = {NewtonRaphsonFactory.NAME, FastDecoupledFactory.NAME})
     void testAc(String solverType) {
-        Network network = EurostagFactory.fix(EurostagTutorialExample1Factory.create());
-        parametersExt.setAcSolverType(solverType);
-        parameters.setHvdcAcEmulation(false); // not supported by fast decoupled
-        LoadFlowResult result = loadFlowRunner.run(network, parameters);
-        assertTrue(result.isFullyConverged());
-        assertGlobalMetrics(result, false);
-
-        LoadFlowResult.ComponentResult componentResult = result.getComponentResults().getFirst();
-        Map<String, String> metrics = componentResult.getMetrics();
-        assertEquals(solverType, metrics.get(COMPONENT_SOLVER_TYPE));
-        assertEquals("CONVERGED", metrics.get(COMPONENT_SOLVER_STATUS));
-        double initialNorm = Double.parseDouble(metrics.get(COMPONENT_INITIAL_MISMATCH_NORM));
-        double finalNorm = Double.parseDouble(metrics.get(COMPONENT_FINAL_MISMATCH_NORM));
-        assertTrue(finalNorm < initialNorm);
-        assertTrue(metrics.containsKey(componentOuterLoopIterationsKey(ReactiveLimitsOuterLoop.NAME)));
-        assertComponentTimesAndIterations(componentResult);
-    }
-
-    @Test
-    void testAcWithOuterLoopIterations() {
         Network network = IeeeCdfNetworkFactory.create14();
         // force reactive limits outer loop to switch a generator PV -> PQ
         network.getGenerator("B6-G").newMinMaxReactiveLimits().setMinQ(-1).setMaxQ(1).add();
-        LoadFlowResult result = loadFlowRunner.run(network, parameters);
-        assertTrue(result.isFullyConverged());
+        parametersExt.setAcSolverType(solverType);
+        parameters.setHvdcAcEmulation(false); // not supported by fast decoupled
 
-        Map<String, String> metrics = result.getComponentResults().getFirst().getMetrics();
-        assertTrue(Integer.parseInt(metrics.get(componentOuterLoopIterationsKey(ReactiveLimitsOuterLoop.NAME))) > 0);
-        assertNotNull(metrics.get(COMPONENT_OUTER_LOOP_LAST_UNSTABLE));
-        assertComponentTimesAndIterations(result.getComponentResults().getFirst());
+        Map<String, String> metrics = runAndGetComponentMetrics(network);
+        assertEquals(solverType, metrics.get(SOLVER_TYPE));
+        assertEquals("CONVERGED", metrics.get(SOLVER_STATUS));
+        assertTrue(Double.parseDouble(metrics.get(FINAL_MISMATCH_NORM)) < Double.parseDouble(metrics.get(INITIAL_MISMATCH_NORM)));
+        assertTrue(metrics.containsKey(ENGINE_TIME));
+        assertTrue(metrics.containsKey(SOLVER_TIME));
+        assertTrue(metrics.containsKey(VOLTAGE_INIT_TIME));
+        int reactiveLimitsIterations = Integer.parseInt(metrics.get(OUTER_LOOP_PREFIX + ReactiveLimitsOuterLoop.NAME + ITERATIONS_SUFFIX));
+        int distributedSlackIterations = Integer.parseInt(metrics.get(OUTER_LOOP_PREFIX + DistributedSlackOuterLoop.NAME + ITERATIONS_SUFFIX));
+        assertTrue(reactiveLimitsIterations > 0);
+        assertEquals(Integer.parseInt(metrics.get(OUTER_LOOP_ITERATIONS)), reactiveLimitsIterations + distributedSlackIterations);
+        assertNotNull(metrics.get(OUTER_LOOP_LAST_UNSTABLE));
+        assertTrue(metrics.containsKey(OUTER_LOOP_PREFIX + ReactiveLimitsOuterLoop.NAME + CHECK_TIME_SUFFIX));
+        assertTrue(metrics.containsKey(OUTER_LOOP_PREFIX + ReactiveLimitsOuterLoop.NAME + SOLVER_TIME_SUFFIX));
     }
 
     @Test
     void testDc() {
         Network network = EurostagFactory.fix(EurostagTutorialExample1Factory.create());
         parameters.setDc(true);
-        LoadFlowResult result = loadFlowRunner.run(network, parameters);
-        assertTrue(result.isFullyConverged());
-        assertGlobalMetrics(result, false);
 
-        LoadFlowResult.ComponentResult componentResult = result.getComponentResults().getFirst();
-        Map<String, String> metrics = componentResult.getMetrics();
-        assertFalse(metrics.containsKey(COMPONENT_SOLVER_TYPE));
-        assertFalse(metrics.containsKey(COMPONENT_SOLVER_STATUS));
-        assertFalse(metrics.containsKey(COMPONENT_INITIAL_MISMATCH_NORM));
-        assertFalse(metrics.containsKey(COMPONENT_FINAL_MISMATCH_NORM));
-        assertComponentTimesAndIterations(componentResult);
+        Map<String, String> metrics = runAndGetComponentMetrics(network);
+        assertEquals(Set.of(ENGINE_TIME, SOLVER_TIME, OUTER_LOOP_ITERATIONS), metrics.keySet());
+        assertEquals("0", metrics.get(OUTER_LOOP_ITERATIONS));
     }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void testNetworkCache(boolean dc) {
+    void testNetworkCacheWithoutModification(boolean dc) {
         Network network = EurostagFactory.fix(EurostagTutorialExample1Factory.create());
         parameters.setDc(dc);
         parametersExt.setNetworkCacheEnabled(true);
 
-        LoadFlowResult result = loadFlowRunner.run(network, parameters);
-        assertGlobalMetrics(result, false);
-        assertFalse(result.getComponentResults().getFirst().getMetrics().isEmpty());
-
-        // modification: networks taken from cache, engine run
-        network.getLoad("LOAD").setP0(610);
-        result = loadFlowRunner.run(network, parameters);
-        assertGlobalMetrics(result, true);
-        assertComponentTimesAndIterations(result.getComponentResults().getFirst());
-
+        assertFalse(runAndGetComponentMetrics(network).isEmpty());
         // no modification: result reused from cache without engine run
-        result = loadFlowRunner.run(network, parameters);
-        assertGlobalMetrics(result, true);
-        assertTrue(result.getComponentResults().getFirst().getMetrics().isEmpty());
+        assertTrue(runAndGetComponentMetrics(network).isEmpty());
     }
 }

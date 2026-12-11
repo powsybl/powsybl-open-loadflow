@@ -43,7 +43,7 @@ public class AcLoadFlowResult extends AbstractLoadFlowResult {
                             AcSolverStatus solverStatus, OuterLoopResult outerLoopResult,
                             Map<Integer, Double> slackBusActivePowerMismatch, Map<Integer, Double> distributedActivePower) {
         this(network, outerLoopIterations, solverIterations, solverStatus, outerLoopResult, slackBusActivePowerMismatch,
-             distributedActivePower, new LoadFlowStats());
+             distributedActivePower, null);
     }
 
     public AcLoadFlowResult(LfNetwork network, int outerLoopIterations, int solverIterations,

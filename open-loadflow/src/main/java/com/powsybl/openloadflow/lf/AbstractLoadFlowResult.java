@@ -12,6 +12,7 @@ import com.powsybl.openloadflow.lf.outerloop.OuterLoopResult;
 
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
@@ -29,7 +30,7 @@ public abstract class AbstractLoadFlowResult implements LoadFlowResult {
     protected AbstractLoadFlowResult(LfNetwork network, Map<Integer, Double> slackBusActivePowerMismatch, int outerLoopIterations,
                                      OuterLoopResult outerLoopResult, Map<Integer, Double> distributedActivePower, LoadFlowStats stats) {
         this.network = Objects.requireNonNull(network);
-        this.stats = Objects.requireNonNull(stats);
+        this.stats = stats;
         this.slackBusActivePowerMismatch = slackBusActivePowerMismatch;
         this.outerLoopIterations = outerLoopIterations;
         this.outerLoopResult = Objects.requireNonNull(outerLoopResult);
@@ -51,10 +52,10 @@ public abstract class AbstractLoadFlowResult implements LoadFlowResult {
     }
 
     /**
-     * Raw statistics of the engine run having produced this result.
+     * Statistics of the engine run having produced this result, empty if the result was not produced by an engine run.
      */
-    public LoadFlowStats getStats() {
-        return stats;
+    public Optional<LoadFlowStats> getStats() {
+        return Optional.ofNullable(stats);
     }
 
     public int getOuterLoopIterations() {

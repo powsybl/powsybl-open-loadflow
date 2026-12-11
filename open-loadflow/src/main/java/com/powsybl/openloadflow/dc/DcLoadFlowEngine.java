@@ -139,7 +139,7 @@ public class DcLoadFlowEngine implements LoadFlowEngine<DcVariableType, DcEquati
         ReportNode olReportNode = LfReports.createOuterLoopReporter(outerLoopContext.getNetwork().getReportNode(), outerLoop.getName());
         OuterLoopResult outerLoopResult;
         int outerLoopIteration = 0;
-        LoadFlowStats.OuterLoopStats outerLoopStats = runningContext.stats.getOrCreateOuterLoopStats(outerLoop.getName());
+        LoadFlowStats.OuterLoopStats outerLoopStats = runningContext.stats.getOuterLoopStats(outerLoop.getName());
 
         // re-run linear system solving until stabilization
         do {
@@ -148,11 +148,8 @@ public class DcLoadFlowEngine implements LoadFlowEngine<DcVariableType, DcEquati
             outerLoopContext.setLoadFlowContext(context);
             outerLoopContext.setOuterLoopTotalIterations(runningContext.outerLoopTotalIterations);
             outerLoopStats.getCheckStopwatch().start();
-            try {
-                outerLoopResult = outerLoop.check(outerLoopContext, olReportNode);
-            } finally {
-                outerLoopStats.getCheckStopwatch().stop();
-            }
+            outerLoopResult = outerLoop.check(outerLoopContext, olReportNode);
+            outerLoopStats.getCheckStopwatch().stop();
             runningContext.lastOuterLoopResult = outerLoopResult;
 
             if (outerLoopResult.status() == OuterLoopStatus.UNSTABLE) {
@@ -160,19 +157,15 @@ public class DcLoadFlowEngine implements LoadFlowEngine<DcVariableType, DcEquati
 
                 // if not yet stable, restart linear system solving
                 double[] targetVectorArray = context.getTargetVector().getArray().clone();
-                runningContext.stats.getSolverStopwatch().start();
                 outerLoopStats.getSolverStopwatch().start();
-                try {
-                    runningContext.lastSolverSuccess = solve(targetVectorArray, context.getJacobianMatrix(), olReportNode);
-                } finally {
-                    outerLoopStats.getSolverStopwatch().stop();
-                    runningContext.stats.getSolverStopwatch().stop();
-                }
+                runningContext.stats.getSolverStopwatch().start();
+                runningContext.lastSolverSuccess = solve(targetVectorArray, context.getJacobianMatrix(), olReportNode);
+                runningContext.stats.getSolverStopwatch().stop();
+                outerLoopStats.getSolverStopwatch().stop();
                 runningContext.solverTotalExecutions++;
 
                 // Keep track that this outer loop went through unstable state.
                 runningContext.lastUnstableOuterLoop = outerLoop;
-                runningContext.stats.setLastUnstableOuterLoop(outerLoop.getName());
 
                 if (runningContext.lastSolverSuccess) {
                     context.getEquationSystem().getStateVector().set(targetVectorArray);
@@ -210,21 +203,12 @@ public class DcLoadFlowEngine implements LoadFlowEngine<DcVariableType, DcEquati
             throw new PowsyblException("DC load flow does not support detailed AC-DC networks");
         }
         RunningContext runningContext = new RunningContext();
-        runningContext.stats.setEngineRun(true);
         runningContext.stats.getEngineStopwatch().start();
         LfNetwork network = context.getNetwork();
         ReportNode reportNode = network.getReportNode();
+        EquationSystem<DcVariableType, DcEquationType> equationSystem = context.getEquationSystem();
         DcLoadFlowParameters parameters = context.getParameters();
-        // create equation system and related objects if not already done (they are lazily created and may be reused)
-        EquationSystem<DcVariableType, DcEquationType> equationSystem;
-        TargetVector<DcVariableType, DcEquationType> targetVector;
-        runningContext.stats.getEquationSystemCreationStopwatch().start();
-        try {
-            equationSystem = context.getEquationSystem();
-            targetVector = context.getTargetVector();
-        } finally {
-            runningContext.stats.getEquationSystemCreationStopwatch().stop();
-        }
+        TargetVector<DcVariableType, DcEquationType> targetVector = context.getTargetVector();
         List<DcOuterLoop> outerLoops = parameters.getOuterLoops().stream().filter(o -> o.isNeeded(context)).toList();
 
         List<Pair<DcOuterLoop, DcOuterLoopContext>> outerLoopsAndContexts = outerLoops.stream()
@@ -236,16 +220,10 @@ public class DcLoadFlowEngine implements LoadFlowEngine<DcVariableType, DcEquati
             var outerLoop = outerLoopAndContext.getLeft();
             var outerLoopContext = outerLoopAndContext.getRight();
             outerLoop.initialize(outerLoopContext);
-            // register active outer loops so that they appear in statistics even when never unstable
-            runningContext.stats.getOrCreateOuterLoopStats(outerLoop.getName());
+            runningContext.stats.getOuterLoopStats(outerLoop.getName()); // so that outer loops never unstable are reported
         }
 
-        runningContext.stats.getVoltageInitStopwatch().start();
-        try {
-            initStateVector(network, equationSystem, new UniformValueVoltageInitializer());
-        } finally {
-            runningContext.stats.getVoltageInitStopwatch().stop();
-        }
+        initStateVector(network, equationSystem, new UniformValueVoltageInitializer());
 
         double initialSlackBusActivePowerMismatch = getActivePowerMismatch(network.getBuses());
         double distributedActivePower = 0.0;
@@ -306,11 +284,8 @@ public class DcLoadFlowEngine implements LoadFlowEngine<DcVariableType, DcEquati
 
         // First linear system solution
         runningContext.stats.getSolverStopwatch().start();
-        try {
-            runningContext.lastSolverSuccess = solve(targetVectorArray, context.getJacobianMatrix(), reportNode);
-        } finally {
-            runningContext.stats.getSolverStopwatch().stop();
-        }
+        runningContext.lastSolverSuccess = solve(targetVectorArray, context.getJacobianMatrix(), reportNode);
+        runningContext.stats.getSolverStopwatch().stop();
         equationSystem.getStateVector().set(targetVectorArray);
         updateNetwork(network, equationSystem, targetVectorArray);
 
@@ -368,6 +343,9 @@ public class DcLoadFlowEngine implements LoadFlowEngine<DcVariableType, DcEquati
     }
 
     DcLoadFlowResult buildDcLoadFlowResult(LfNetwork network, RunningContext runningContext, double initialSlackBusActivePowerMismatch, double finalDistributedActivePower) {
+        if (runningContext.lastUnstableOuterLoop != null) {
+            runningContext.stats.setLastUnstableOuterLoop(runningContext.lastUnstableOuterLoop.getName());
+        }
         runningContext.stats.getEngineStopwatch().stop();
         double slackBusActivePowerMismatch;
         double distributedActivePower;
@@ -391,11 +369,8 @@ public class DcLoadFlowEngine implements LoadFlowEngine<DcVariableType, DcEquati
     }
 
     public static <T> List<DcLoadFlowResult> run(T network, LfNetworkLoader<T> networkLoader, DcLoadFlowParameters parameters, ReportNode reportNode) {
-        return run(LfNetwork.load(network, networkLoader, parameters.getNetworkParameters(), reportNode), parameters);
-    }
-
-    public static List<DcLoadFlowResult> run(List<LfNetwork> lfNetworks, DcLoadFlowParameters parameters) {
-        return lfNetworks.stream()
+        return LfNetwork.load(network, networkLoader, parameters.getNetworkParameters(), reportNode)
+                .stream()
                 .map(n -> {
                     if (n.getValidity() == LfNetwork.Validity.VALID) {
                         try (DcLoadFlowContext context = new DcLoadFlowContext(n, parameters)) {
