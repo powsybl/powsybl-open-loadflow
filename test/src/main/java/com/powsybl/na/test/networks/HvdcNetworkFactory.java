@@ -13,6 +13,8 @@ import com.powsybl.iidm.network.regulation.RegulationMode;
 
 /**
  * @author Gaël Macherel {@literal <gael.macherel@artelys.com>}
+ * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
+ * @author Anne Tilloy {@literal <anne.tilloy at rte-france.com>}
  */
 public class HvdcNetworkFactory extends AbstractLoadFlowNetworkFactory {
 
@@ -24,8 +26,6 @@ public class HvdcNetworkFactory extends AbstractLoadFlowNetworkFactory {
      * b1 ------- b2-cs2--------cs3-b3--g3 (small generator for slack distribution)
      * l12          hvdc23
      * </pre>
-     *
-     * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
      */
     public static Network createVsc() {
         return createVsc(true);
@@ -39,8 +39,6 @@ public class HvdcNetworkFactory extends AbstractLoadFlowNetworkFactory {
      * b1 ------- b2-cs2--------cs3-b3-(optional g3 for fix setPoint)
      * l12          hvdc23
      * </pre>
-     *
- * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
      */
     public static Network createVsc(boolean withGeneratorOnB3) {
         Network network = Network.create("vsc", "test");
@@ -178,8 +176,6 @@ public class HvdcNetworkFactory extends AbstractLoadFlowNetworkFactory {
      *      l12          hvdc23     |
      *                              g3
      * </pre>
-     *
- * @author Anne Tilloy {@literal <anne.tilloy at rte-france.com>}
      */
     public static Network createLcc() {
         Network network = Network.create("lcc", "test");
@@ -306,8 +302,6 @@ public class HvdcNetworkFactory extends AbstractLoadFlowNetworkFactory {
      *                           l12          hvdc23     |         (transfo)
      *                                                  g3
      * </pre>
-     *
- * @author Gael Macherel {@literal <gael.macherel at artelys.com>}
      */
     public static Network createLccWithBiggerComponents() {
         Network network = createLcc();

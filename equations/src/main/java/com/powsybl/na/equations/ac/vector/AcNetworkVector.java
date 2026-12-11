@@ -26,7 +26,7 @@ import static com.powsybl.na.network.PiModel.A2;
 /**
  * Vectorized view of the network and variables of the equation system.
  *
- * @author Geoffroy Jamgotchian <geoffroy.jamgotchian at rte-france.com>
+ * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
  */
 public class AcNetworkVector extends AbstractLfNetworkListener
         implements EquationSystemIndexListener<AcVariableType, AcEquationType>, StateVectorListener {
