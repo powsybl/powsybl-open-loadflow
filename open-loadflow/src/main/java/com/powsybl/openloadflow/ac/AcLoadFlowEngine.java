@@ -203,12 +203,12 @@ public class AcLoadFlowEngine implements LoadFlowEngine<AcVariableType, AcEquati
                                                              LoadFlowStats stats) {
         stats.getSolverStopwatch().start();
         AcSolverResult result = solver.run(voltageInitializer, reportNode);
-        stats.getSolverStopwatch().stop();
         stats.updateMismatchNorms(result.getInitialMismatchNorm(), result.getFinalMismatchNorm());
 
         if (checkUnrealistic && result.getStatus() == AcSolverStatus.CONVERGED && isStateUnrealistic(reportNode, parameters.getMinNominalVoltageRealisticVoltageCheck())) {
             result = new AcSolverResult(AcSolverStatus.UNREALISTIC_STATE, result.getIterations(), result.getSlackBusActivePowerMismatch());
         }
+        stats.getSolverStopwatch().stop();
 
         return result;
     }
